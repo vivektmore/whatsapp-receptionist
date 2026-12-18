@@ -9,7 +9,7 @@ Swanvik Dental Studio is a fictional dental clinic used as the reference busines
 
 - Setup: `uv sync --locked`
 - Test (unit + API + eval): `uv run pytest`
-- Test (Postgres Testcontainers): `uv run pytest -m postgres`
+- Test (Postgres Testcontainers): `uv run pytest -m postgres --no-cov`
 - Test (live Compose E2E): `uv run pytest -m e2e tests/e2e -v --no-cov`
 - Lint & format: `uv run ruff check .` and `uv run ruff format --check .`
 - Type-check: `uv run mypy`

@@ -25,7 +25,7 @@ jobs:
       - run: uv run ruff check .
       - run: uv run mypy
       - run: uv run pytest
-      - run: uv run pytest -m postgres
+      - run: uv run pytest -m postgres --no-cov
       - run: uv run whatsapp-receptionist eval --offline
       - uses: gitleaks/gitleaks-action@v3
         env:
