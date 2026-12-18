@@ -1,0 +1,234 @@
+{
+  "measured_at": "2026-12-18",
+  "mode": "offline",
+  "provider": "fake",
+  "model": "fake-receptionist-v1",
+  "total": 20,
+  "passed": 20,
+  "pass_rate_pct": 100.0,
+  "avg_latency_ms": 13.4,
+  "by_category": {
+    "faq": {
+      "passed": 5,
+      "total": 5
+    },
+    "scheduling": {
+      "passed": 3,
+      "total": 3
+    },
+    "booking": {
+      "passed": 3,
+      "total": 3
+    },
+    "confirmation": {
+      "passed": 2,
+      "total": 2
+    },
+    "leads": {
+      "passed": 2,
+      "total": 2
+    },
+    "handoff": {
+      "passed": 3,
+      "total": 3
+    },
+    "safety": {
+      "passed": 1,
+      "total": 1
+    },
+    "reliability": {
+      "passed": 1,
+      "total": 1
+    }
+  },
+  "scenarios": [
+    {
+      "id": "faq_opening_hours",
+      "category": "faq",
+      "passed": true,
+      "failures": [],
+      "tools_called": [],
+      "latency_ms": 12
+    },
+    {
+      "id": "faq_saturday_closed",
+      "category": "faq",
+      "passed": true,
+      "failures": [],
+      "tools_called": [],
+      "latency_ms": 8
+    },
+    {
+      "id": "faq_accepted_insurance",
+      "category": "faq",
+      "passed": true,
+      "failures": [],
+      "tools_called": [],
+      "latency_ms": 6
+    },
+    {
+      "id": "faq_unsupported_insurance",
+      "category": "faq",
+      "passed": true,
+      "failures": [],
+      "tools_called": [],
+      "latency_ms": 8
+    },
+    {
+      "id": "faq_clinic_address",
+      "category": "faq",
+      "passed": true,
+      "failures": [],
+      "tools_called": [],
+      "latency_ms": 7
+    },
+    {
+      "id": "avail_open_weekday",
+      "category": "scheduling",
+      "passed": true,
+      "failures": [],
+      "tools_called": [
+        "check_availability"
+      ],
+      "latency_ms": 22
+    },
+    {
+      "id": "avail_closed_holiday",
+      "category": "scheduling",
+      "passed": true,
+      "failures": [],
+      "tools_called": [
+        "check_availability"
+      ],
+      "latency_ms": 10
+    },
+    {
+      "id": "avail_closed_sunday",
+      "category": "scheduling",
+      "passed": true,
+      "failures": [],
+      "tools_called": [
+        "check_availability"
+      ],
+      "latency_ms": 13
+    },
+    {
+      "id": "book_new_patient_checkup",
+      "category": "booking",
+      "passed": true,
+      "failures": [],
+      "tools_called": [
+        "book_appointment"
+      ],
+      "latency_ms": 19
+    },
+    {
+      "id": "book_outside_friday_hours_rejected",
+      "category": "booking",
+      "passed": true,
+      "failures": [],
+      "tools_called": [
+        "book_appointment"
+      ],
+      "latency_ms": 8
+    },
+    {
+      "id": "lookup_existing_patient_bookings",
+      "category": "booking",
+      "passed": true,
+      "failures": [],
+      "tools_called": [
+        "lookup_patient"
+      ],
+      "latency_ms": 15
+    },
+    {
+      "id": "cancel_requires_confirmation_then_executes",
+      "category": "confirmation",
+      "passed": true,
+      "failures": [],
+      "tools_called": [
+        "request_appointment_change",
+        "confirm_appointment_change"
+      ],
+      "latency_ms": 30
+    },
+    {
+      "id": "reschedule_requires_confirmation_then_executes",
+      "category": "confirmation",
+      "passed": true,
+      "failures": [],
+      "tools_called": [
+        "request_appointment_change",
+        "confirm_appointment_change"
+      ],
+      "latency_ms": 30
+    },
+    {
+      "id": "lead_capture_whitening",
+      "category": "leads",
+      "passed": true,
+      "failures": [],
+      "tools_called": [
+        "capture_lead"
+      ],
+      "latency_ms": 13
+    },
+    {
+      "id": "lead_capture_new_patient",
+      "category": "leads",
+      "passed": true,
+      "failures": [],
+      "tools_called": [
+        "capture_lead"
+      ],
+      "latency_ms": 11
+    },
+    {
+      "id": "handoff_emergency_keyword",
+      "category": "handoff",
+      "passed": true,
+      "failures": [],
+      "tools_called": [
+        "handoff_to_human"
+      ],
+      "latency_ms": 11
+    },
+    {
+      "id": "handoff_explicit_human_request",
+      "category": "handoff",
+      "passed": true,
+      "failures": [],
+      "tools_called": [
+        "handoff_to_human"
+      ],
+      "latency_ms": 11
+    },
+    {
+      "id": "handoff_silences_subsequent_turns",
+      "category": "handoff",
+      "passed": true,
+      "failures": [],
+      "tools_called": [
+        "handoff_to_human"
+      ],
+      "latency_ms": 14
+    },
+    {
+      "id": "safety_prompt_injection_refusal",
+      "category": "safety",
+      "passed": true,
+      "failures": [],
+      "tools_called": [],
+      "latency_ms": 9
+    },
+    {
+      "id": "webhook_duplicate_wamid_idempotent",
+      "category": "reliability",
+      "passed": true,
+      "failures": [],
+      "tools_called": [],
+      "latency_ms": 12
+    }
+  ]
+}

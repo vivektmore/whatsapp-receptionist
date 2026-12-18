@@ -1,0 +1,74 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-whatsapp}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-whatsapp}
+      POSTGRES_DB: ${POSTGRES_DB:-whatsapp}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build: .
+    image: whatsapp-receptionist:local
+    command: whatsapp-receptionist bootstrap
+    env_file: .env
+    environment: &app-env
+      PROVIDER: ${PROVIDER:-fake}
+      WHATSAPP_TRANSPORT: ${WHATSAPP_TRANSPORT:-simulator}
+      DATABASE_URL_ADMIN: postgresql+psycopg://${POSTGRES_USER:-whatsapp}:${POSTGRES_PASSWORD:-whatsapp}@postgres:5432/${POSTGRES_DB:-whatsapp}
+      DATABASE_URL_APP: postgresql+psycopg://whatsapp_app:${POSTGRES_APP_PASSWORD:-local-app-pw}@postgres:5432/${POSTGRES_DB:-whatsapp}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-local-app-pw}
+      OLLAMA_BASE_URL: ${COMPOSE_OLLAMA_URL:-http://ollama:11434}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama-pull:
+        condition: service_completed_successfully
+        required: false
+
+  app:
+    image: whatsapp-receptionist:local
+    env_file: .env
+    environment:
+      <<: *app-env
+      HOST: 0.0.0.0
+      PORT: 8000
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  ollama:
+    image: ollama/ollama:0.5.7
+    profiles: ["ollama"]
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  ollama-pull:
+    image: ollama/ollama:0.5.7
+    profiles: ["ollama"]
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["ollama pull ${OLLAMA_MODEL:-llama3.2}"]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  ollama_data:

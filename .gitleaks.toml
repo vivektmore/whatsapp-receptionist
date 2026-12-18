@@ -1,0 +1,12 @@
+[extend]
+useDefault = true
+
+# Exact non-secret local development values from .env.example and compose.yaml.
+[allowlist]
+description = "Known non-secret local development values"
+regexTarget = "match"
+regexes = [
+    '''wrc_local_development_key_not_secret''',
+    '''wrc_local_verify_token_not_secret''',
+    '''wrc_local_app_secret_not_secret''',
+]

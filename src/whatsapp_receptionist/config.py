@@ -1,0 +1,184 @@
+"""Application settings and clinic configuration loader."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, time
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+PACKAGE_DIR = Path(__file__).resolve().parent
+CLINIC_YAML_PATH = PACKAGE_DIR / "clinic.yaml"
+SYSTEM_PROMPT_PATH = PACKAGE_DIR / "prompts" / "system.md"
+STATIC_DIR = PACKAGE_DIR / "static"
+
+
+class Settings(BaseSettings):
+    """Runtime configuration loaded from environment variables."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    provider: Literal["fake", "ollama", "azure"] = "fake"
+    whatsapp_transport: Literal["simulator", "meta"] = "simulator"
+
+    database_url_admin: str = "sqlite:///./whatsapp_receptionist.db"
+    database_url_app: str = ""
+    postgres_app_password: str = "local-app-pw"  # noqa: S105
+
+    admin_api_key: str = "wrc_local_development_key_not_secret"
+
+    whatsapp_verify_token: str = "wrc_local_verify_token_not_secret"  # noqa: S105
+    whatsapp_app_secret: str = "wrc_local_app_secret_not_secret"  # noqa: S105
+    whatsapp_access_token: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_graph_api_version: str = "v21.0"
+
+    azure_openai_endpoint: str = ""
+    azure_openai_api_key: str = ""
+    azure_openai_deployment: str = "gpt-4o-mini"
+    azure_openai_api_version: str = "2024-10-21"
+
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "llama3.2"
+
+    host: str = "127.0.0.1"
+    port: int = Field(default=8000, ge=1, le=65535)
+    log_level: str = "INFO"
+    clinic_timezone: str = "America/New_York"
+
+    # Approximate USD per 1M tokens for audit cost tracking (gpt-4o-mini baseline)
+    input_cost_per_million: float = 0.15
+    output_cost_per_million: float = 0.60
+
+    @property
+    def effective_app_database_url(self) -> str:
+        """Return app DB URL, falling back to admin URL when unset."""
+        return self.database_url_app or self.database_url_admin
+
+
+@dataclass(frozen=True)
+class DayHours:
+    opens: time
+    closes: time
+
+
+@dataclass(frozen=True)
+class ServiceInfo:
+    code: str
+    name: str
+    duration_minutes: int
+    price_usd: int
+
+
+@dataclass(frozen=True)
+class ClinicFacts:
+    name: str
+    address: str
+    phone: str
+    email: str
+    hours: dict[str, DayHours | None]
+    services: tuple[ServiceInfo, ...]
+    accepted_plans: tuple[str, ...]
+    holidays: dict[date, str]
+    emergency_keywords: tuple[str, ...]
+
+    def service_by_code(self, code: str) -> ServiceInfo | None:
+        normalized = code.strip().lower()
+        for svc in self.services:
+            if svc.code == normalized:
+                return svc
+        return None
+
+
+def _parse_hhmm(value: str) -> time:
+    hour_str, minute_str = value.split(":", maxsplit=1)
+    return time(hour=int(hour_str), minute=int(minute_str))
+
+
+@lru_cache(maxsize=1)
+def load_clinic_facts(path: Path = CLINIC_YAML_PATH) -> ClinicFacts:
+    """Load static clinic facts from clinic.yaml."""
+    raw: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
+
+    hours: dict[str, DayHours | None] = {}
+    for day, spec in raw["hours"].items():
+        if spec is None:
+            hours[day.lower()] = None
+        else:
+            hours[day.lower()] = DayHours(
+                opens=_parse_hhmm(spec["opens"]),
+                closes=_parse_hhmm(spec["closes"]),
+            )
+
+    services = tuple(
+        ServiceInfo(
+            code=item["code"],
+            name=item["name"],
+            duration_minutes=int(item["duration_minutes"]),
+            price_usd=int(item["price_usd"]),
+        )
+        for item in raw["services"]
+    )
+
+    holidays: dict[date, str] = {}
+    for raw_date, label in raw.get("holidays", {}).items():
+        parsed_date = raw_date if isinstance(raw_date, date) else date.fromisoformat(str(raw_date))
+        holidays[parsed_date] = str(label)
+
+    return ClinicFacts(
+        name=str(raw["name"]),
+        address=str(raw["address"]),
+        phone=str(raw["phone"]),
+        email=str(raw["email"]),
+        hours=hours,
+        services=services,
+        accepted_plans=tuple(str(p) for p in raw["accepted_plans"]),
+        holidays=holidays,
+        emergency_keywords=tuple(str(k).lower() for k in raw.get("emergency_keywords", [])),
+    )
+
+
+def render_system_prompt(facts: ClinicFacts, today: date, timezone_name: str) -> str:
+    """Hydrate the system prompt strictly from clinic.yaml and today's date."""
+    template = SYSTEM_PROMPT_PATH.read_text(encoding="utf-8")
+
+    day_order = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    hours_parts: list[str] = []
+    for day in day_order:
+        slot = facts.hours.get(day)
+        if slot is None:
+            hours_parts.append(f"{day.title()}: Closed")
+        else:
+            hours_parts.append(
+                f"{day.title()}: {slot.opens.strftime('%H:%M')}-{slot.closes.strftime('%H:%M')}"
+            )
+
+    services_summary = "; ".join(
+        f"{s.name} ({s.code}, {s.duration_minutes}m, ${s.price_usd})" for s in facts.services
+    )
+    insurance_summary = ", ".join(facts.accepted_plans)
+    upcoming_holidays = [
+        f"{d.isoformat()} ({label})" for d, label in sorted(facts.holidays.items()) if d >= today
+    ][:6]
+    holidays_summary = ", ".join(upcoming_holidays) if upcoming_holidays else "None scheduled"
+
+    return template.format(
+        clinic_name=facts.name,
+        today_date=today.isoformat(),
+        timezone=timezone_name,
+        address=facts.address,
+        phone=facts.phone,
+        hours_summary="; ".join(hours_parts),
+        services_summary=services_summary,
+        insurance_summary=insurance_summary,
+        holidays_summary=holidays_summary,
+    )

@@ -1,0 +1,288 @@
+terraform {
+  required_version = ">= 1.6"
+
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = "~> 4.0"
+    }
+    azuread = {
+      source  = "hashicorp/azuread"
+      version = "~> 3.0"
+    }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.0"
+    }
+  }
+}
+
+provider "azurerm" {
+  subscription_id = var.subscription_id
+  features {}
+}
+
+provider "azuread" {}
+
+data "azuread_client_config" "current" {}
+
+locals {
+  common_tags = {
+    project = "whatsapp-receptionist"
+    env     = "prod"
+    owner   = "vivek"
+  }
+}
+
+resource "azurerm_resource_group" "main" {
+  name     = "rg-whatsapp-receptionist"
+  location = var.location
+  tags     = merge(local.common_tags, var.tags)
+}
+
+resource "azurerm_log_analytics_workspace" "main" {
+  name                = "log-whatsapp-receptionist"
+  location            = azurerm_resource_group.main.location
+  resource_group_name = azurerm_resource_group.main.name
+  sku                 = "PerGB2018"
+  retention_in_days   = 30
+  daily_quota_gb      = 0.5
+  tags                = merge(local.common_tags, var.tags)
+}
+
+resource "azurerm_container_app_environment" "main" {
+  name                       = "cae-whatsapp-receptionist"
+  location                   = azurerm_resource_group.main.location
+  resource_group_name        = azurerm_resource_group.main.name
+  log_analytics_workspace_id = azurerm_log_analytics_workspace.main.id
+  tags                       = merge(local.common_tags, var.tags)
+
+  workload_profile {
+    name                  = "Consumption"
+    workload_profile_type = "Consumption"
+  }
+}
+
+resource "random_password" "db_admin" {
+  length  = 32
+  special = false
+}
+
+resource "random_password" "db_app" {
+  length  = 32
+  special = false
+}
+
+resource "random_password" "admin_api_key" {
+  length  = 32
+  special = false
+}
+
+resource "random_password" "verify_token" {
+  length  = 24
+  special = false
+}
+
+resource "random_password" "app_secret" {
+  length  = 32
+  special = false
+}
+
+# Postgres runs as a sidecar on EmptyDir so idle cost stays near zero.
+# On cold start, the app container runs `whatsapp-receptionist bootstrap` before serving traffic.
+resource "azurerm_container_app" "app" {
+  name                         = "ca-whatsapp-receptionist"
+  container_app_environment_id = azurerm_container_app_environment.main.id
+  resource_group_name          = azurerm_resource_group.main.name
+  revision_mode                = "Single"
+  workload_profile_name        = "Consumption"
+  tags                         = merge(local.common_tags, var.tags)
+
+  secret {
+    name  = "database-url-admin"
+    value = "postgresql+psycopg://whatsapp:${random_password.db_admin.result}@localhost:5432/whatsapp"
+  }
+
+  secret {
+    name  = "database-url-app"
+    value = "postgresql+psycopg://whatsapp_app:${random_password.db_app.result}@localhost:5432/whatsapp"
+  }
+
+  secret {
+    name  = "postgres-admin-password"
+    value = random_password.db_admin.result
+  }
+
+  secret {
+    name  = "postgres-app-password"
+    value = random_password.db_app.result
+  }
+
+  secret {
+    name  = "admin-api-key"
+    value = random_password.admin_api_key.result
+  }
+
+  secret {
+    name  = "whatsapp-verify-token"
+    value = random_password.verify_token.result
+  }
+
+  secret {
+    name  = "whatsapp-app-secret"
+    value = random_password.app_secret.result
+  }
+
+  secret {
+    name  = "azure-openai-api-key"
+    value = var.azure_openai_api_key != "" ? var.azure_openai_api_key : "unset"
+  }
+
+  secret {
+    name  = "whatsapp-access-token"
+    value = var.whatsapp_access_token != "" ? var.whatsapp_access_token : "unset"
+  }
+
+  ingress {
+    external_enabled = true
+    target_port      = 8000
+    transport        = "http"
+    traffic_weight {
+      latest_revision = true
+      percentage      = 100
+    }
+  }
+
+  template {
+    min_replicas = 0
+    max_replicas = 1
+
+    volume {
+      name         = "pgdata"
+      storage_type = "EmptyDir"
+    }
+
+    container {
+      name   = "postgres"
+      image  = "postgres:16-alpine"
+      cpu    = 0.25
+      memory = "0.5Gi"
+
+      env {
+        name  = "POSTGRES_USER"
+        value = "whatsapp"
+      }
+      env {
+        name        = "POSTGRES_PASSWORD"
+        secret_name = "postgres-admin-password"
+      }
+      env {
+        name  = "POSTGRES_DB"
+        value = "whatsapp"
+      }
+      env {
+        name  = "PGDATA"
+        value = "/var/lib/postgresql/data/pgdata"
+      }
+
+      volume_mounts {
+        name = "pgdata"
+        path = "/var/lib/postgresql/data"
+      }
+    }
+
+    container {
+      name    = "app"
+      image   = "ghcr.io/${var.github_repo}:${var.image_tag}"
+      cpu     = 0.5
+      memory  = "1Gi"
+      command = ["sh", "-c", "whatsapp-receptionist bootstrap && exec whatsapp-receptionist serve"]
+
+      env {
+        name  = "PROVIDER"
+        value = var.provider_mode
+      }
+      env {
+        name  = "WHATSAPP_TRANSPORT"
+        value = var.whatsapp_transport
+      }
+      env {
+        name        = "DATABASE_URL_ADMIN"
+        secret_name = "database-url-admin"
+      }
+      env {
+        name        = "DATABASE_URL_APP"
+        secret_name = "database-url-app"
+      }
+      env {
+        name        = "POSTGRES_APP_PASSWORD"
+        secret_name = "postgres-app-password"
+      }
+      env {
+        name        = "ADMIN_API_KEY"
+        secret_name = "admin-api-key"
+      }
+      env {
+        name        = "WHATSAPP_VERIFY_TOKEN"
+        secret_name = "whatsapp-verify-token"
+      }
+      env {
+        name        = "WHATSAPP_APP_SECRET"
+        secret_name = "whatsapp-app-secret"
+      }
+      env {
+        name        = "WHATSAPP_ACCESS_TOKEN"
+        secret_name = "whatsapp-access-token"
+      }
+      env {
+        name  = "WHATSAPP_PHONE_NUMBER_ID"
+        value = var.whatsapp_phone_number_id
+      }
+      env {
+        name  = "AZURE_OPENAI_ENDPOINT"
+        value = var.azure_openai_endpoint
+      }
+      env {
+        name        = "AZURE_OPENAI_API_KEY"
+        secret_name = "azure-openai-api-key"
+      }
+      env {
+        name  = "AZURE_OPENAI_DEPLOYMENT"
+        value = var.azure_openai_deployment
+      }
+
+      startup_probe {
+        transport               = "HTTP"
+        port                    = 8000
+        path                    = "/health"
+        initial_delay           = 5
+        interval_seconds        = 5
+        failure_count_threshold = 24
+      }
+    }
+  }
+}
+
+resource "azuread_application" "deploy" {
+  display_name = "sp-whatsapp-receptionist-deploy"
+  owners       = [data.azuread_client_config.current.object_id]
+}
+
+resource "azuread_service_principal" "deploy" {
+  client_id = azuread_application.deploy.client_id
+  owners    = [data.azuread_client_config.current.object_id]
+}
+
+resource "azuread_application_federated_identity_credential" "github_production" {
+  application_id = azuread_application.deploy.id
+  display_name   = "github-production"
+  audiences      = ["api://AzureADTokenExchange"]
+  issuer         = "https://token.actions.githubusercontent.com"
+  subject        = "repo:${var.github_repo}:environment:production"
+}
+
+resource "azurerm_role_assignment" "deploy_contributor" {
+  scope                = azurerm_resource_group.main.id
+  role_definition_name = "Contributor"
+  principal_id         = azuread_service_principal.deploy.object_id
+}

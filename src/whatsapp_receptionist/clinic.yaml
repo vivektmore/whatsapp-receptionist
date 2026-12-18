@@ -1,0 +1,66 @@
+# Swanvik Dental Studio (fictional): opening hours, services, accepted insurance plans, and closures.
+# Times are local clinic time (America/New_York), on 30-minute slots.
+name: Swanvik Dental Studio
+address: 410 Meadowbrook Ave, Suite 200, Hartford, CT 06103
+phone: "+1-555-0100"
+email: frontdesk@swanvik-dental.example.com
+
+hours:
+  monday: {opens: "08:00", closes: "17:00"}
+  tuesday: {opens: "08:00", closes: "17:00"}
+  wednesday: {opens: "08:00", closes: "17:00"}
+  thursday: {opens: "08:00", closes: "17:00"}
+  friday: {opens: "08:00", closes: "14:00"}
+  saturday: null
+  sunday: null
+
+services:
+  - code: checkup
+    name: Routine Checkup & Cleaning
+    duration_minutes: 30
+    price_usd: 120
+  - code: consultation
+    name: New Patient Consultation
+    duration_minutes: 30
+    price_usd: 95
+  - code: whitening
+    name: Teeth Whitening Consultation
+    duration_minutes: 30
+    price_usd: 150
+  - code: filling
+    name: Dental Filling Assessment
+    duration_minutes: 60
+    price_usd: 220
+
+accepted_plans:
+  - Swanvik Dental PPO
+  - Swanvik Dental HMO
+  - Swanvik Dental Indemnity
+  - Swanvik Family Dental Plan
+  - Swanvik Senior Dental Plan
+  - Swanvik Dental Discount Plan
+
+holidays:
+  2026-01-01: New Year's Day
+  2026-05-25: Memorial Day
+  2026-07-03: Independence Day (observed)
+  2026-09-07: Labor Day
+  2026-11-26: Thanksgiving Day
+  2026-12-25: Christmas Day
+  2027-01-01: New Year's Day
+  2027-05-31: Memorial Day
+  2027-07-05: Independence Day (observed)
+  2027-09-06: Labor Day
+  2027-11-25: Thanksgiving Day
+  2027-12-24: Christmas Day (observed)
+
+emergency_keywords:
+  - severe pain
+  - heavy bleeding
+  - knocked out tooth
+  - knocked-out tooth
+  - swelling in my face
+  - facial swelling
+  - trouble breathing
+  - broken jaw
+  - emergency
