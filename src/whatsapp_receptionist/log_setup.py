@@ -6,6 +6,7 @@ import logging
 import re
 import sys
 from collections.abc import Mapping
+from typing import Any
 
 _REDACTED = "[REDACTED]"
 _SENSITIVE_FIELD_KEYS = {
@@ -75,7 +76,7 @@ def _redact_field(name: str, value: object) -> object:
     return _redact_value(value)
 
 
-def redact_fields(fields: Mapping[object, object]) -> dict[str, object]:
+def redact_fields(fields: Mapping[Any, object]) -> dict[str, object]:
     """Recursively mask sensitive keys and PII/secret patterns in structured log fields."""
     return {str(key): _redact_field(str(key), value) for key, value in fields.items()}
 

@@ -12,6 +12,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from whatsapp_receptionist import log_setup
 from whatsapp_receptionist.config import (
     ClinicFacts,
     Settings,
@@ -21,7 +22,6 @@ from whatsapp_receptionist.config import (
 from whatsapp_receptionist.db import acquire_conversation_lock, session_scope
 from whatsapp_receptionist.errors import ProviderError, WindowClosedError
 from whatsapp_receptionist.log_setup import configure_logging as configure_logging
-from whatsapp_receptionist.log_setup import redact_fields
 from whatsapp_receptionist.models import (
     Appointment,
     AuditLog,
@@ -51,7 +51,8 @@ logger = logging.getLogger("whatsapp_receptionist")
 
 
 def _log_event(event: str, **fields: Any) -> None:
-    payload = {"event": event, "ts": datetime.now(UTC).isoformat(), **redact_fields(fields)}
+    scrubbed = log_setup.redact_fields(fields)
+    payload = {"event": event, "ts": datetime.now(UTC).isoformat(), **scrubbed}
     logger.info(json.dumps(payload, default=str))
 
 
