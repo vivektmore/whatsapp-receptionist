@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import sys
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -21,6 +20,8 @@ from whatsapp_receptionist.config import (
 )
 from whatsapp_receptionist.db import acquire_conversation_lock, session_scope
 from whatsapp_receptionist.errors import ProviderError, WindowClosedError
+from whatsapp_receptionist.log_setup import configure_logging as configure_logging
+from whatsapp_receptionist.log_setup import redact_fields
 from whatsapp_receptionist.models import (
     Appointment,
     AuditLog,
@@ -46,22 +47,11 @@ MAX_TOOL_ROUNDS = 3
 HISTORY_LIMIT = 12
 REMINDER_TEMPLATE_NAME = "appointment_reminder_v1"
 
-
-def configure_logging(level: str = "INFO") -> None:
-    """Configure structured JSON logging on stderr."""
-    root = logging.getLogger()
-    root.handlers.clear()
-    handler = logging.StreamHandler(sys.stderr)
-    handler.setFormatter(logging.Formatter("%(message)s"))
-    root.addHandler(handler)
-    root.setLevel(getattr(logging, level.upper(), logging.INFO))
-
-
 logger = logging.getLogger("whatsapp_receptionist")
 
 
 def _log_event(event: str, **fields: Any) -> None:
-    payload = {"event": event, "ts": datetime.now(UTC).isoformat(), **fields}
+    payload = {"event": event, "ts": datetime.now(UTC).isoformat(), **redact_fields(fields)}
     logger.info(json.dumps(payload, default=str))
 
 
