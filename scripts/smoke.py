@@ -30,7 +30,8 @@ def main() -> int:
             json={"phone": "+15555550199", "text": "What are your opening hours?"},
         )
         r.raise_for_status()
-        _require("08:00" in (r.json().get("reply") or ""), f"Unexpected FAQ reply: {r.text}")
+        # A live model may write "8:00 AM" where the offline rules write "08:00".
+        _require("8:00" in (r.json().get("reply") or ""), f"Unexpected FAQ reply: {r.text}")
 
         r = client.get(
             f"{base_url}/api/admin/conversations",
