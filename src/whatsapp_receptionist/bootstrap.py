@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
@@ -13,11 +12,9 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from tenacity import retry, retry_if_exception_type, stop_after_delay, wait_fixed
 
-from whatsapp_receptionist.config import Settings
+from whatsapp_receptionist.config import PROJECT_DIR, Settings
 from whatsapp_receptionist.db import build_engine, build_session_factory, session_scope
 from whatsapp_receptionist.models import Appointment, Base, Patient, Provider
-
-ALEMBIC_INI_PATH = Path(__file__).resolve().parents[2] / "alembic.ini"
 
 
 @retry(
@@ -44,7 +41,8 @@ def run_migrations(database_url: str) -> None:
         engine.dispose()
         return
 
-    cfg = Config(str(ALEMBIC_INI_PATH))
+    cfg = Config(str(PROJECT_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(PROJECT_DIR / "migrations"))
     cfg.set_main_option("sqlalchemy.url", database_url)
     command.upgrade(cfg, "head")
 

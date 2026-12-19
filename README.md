@@ -46,7 +46,7 @@ Open http://127.0.0.1:8000. The example settings run offline without any keys. T
 ## Numbers (Measured 2026-12-19)
 | Metric | Result |
 |---|---|
-| Automated tests | 46 passed |
+| Automated tests | 47 passed |
 | Branch coverage | 87% (gate >= 80%) |
 | Scripted scenarios, offline rules (CI) | 21 / 21 |
 | Scripted scenarios, Azure OpenAI `gpt-6.1-terra` | 21 / 21 in three runs in a row |
