@@ -49,6 +49,11 @@ def acquire_conversation_lock(session: Session, phone: str) -> None:
         )
 
 
+def acquire_schedule_lock(session: Session) -> None:
+    """Serialize calendar writes so two patients can't book the same slot at once."""
+    acquire_conversation_lock(session, "clinic-schedule")
+
+
 @contextmanager
 def session_scope(factory: sessionmaker[Session]) -> Iterator[Session]:
     """Provide a transactional scope around a series of operations."""

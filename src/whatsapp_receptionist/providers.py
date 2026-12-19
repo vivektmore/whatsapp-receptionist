@@ -8,10 +8,49 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 import httpx
-from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
+from tenacity import RetryCallState, retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from whatsapp_receptionist.config import Settings
 from whatsapp_receptionist.errors import ProviderError
+
+TRANSIENT_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
+MAX_COMPLETION_TOKENS = 800
+MAX_RETRY_WAIT_SECONDS = 10.0
+# Raised while reading a truncated or unexpected model response (JSONDecodeError is a ValueError).
+MALFORMED_RESPONSE = (KeyError, IndexError, TypeError, ValueError)
+
+
+def _is_transient(exc: BaseException) -> bool:
+    """Retry network failures and throttling/server errors, never a rejected request."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in TRANSIENT_STATUS_CODES
+    return isinstance(exc, httpx.TransportError)
+
+
+def _retry_wait(state: RetryCallState) -> float:
+    """Back off exponentially, or as long as the service asks, up to MAX_RETRY_WAIT_SECONDS."""
+    wait: float = wait_exponential(multiplier=0.5, min=0.5, max=4.0)(state)
+    exc = state.outcome.exception() if state.outcome else None
+    if isinstance(exc, httpx.HTTPStatusError):
+        retry_after = exc.response.headers.get("retry-after", "")
+        if retry_after.isdigit():
+            wait = max(wait, float(retry_after))
+    return min(wait, MAX_RETRY_WAIT_SECONDS)
+
+
+@retry(
+    retry=retry_if_exception(_is_transient),
+    stop=stop_after_attempt(3),
+    wait=_retry_wait,
+    reraise=True,
+)
+def _post_chat(
+    client: httpx.Client, url: str, headers: dict[str, str], payload: dict[str, Any]
+) -> dict[str, Any]:
+    resp = client.post(url, headers=headers, json=payload)
+    resp.raise_for_status()
+    data: dict[str, Any] = resp.json()
+    return data
 
 
 @dataclass(frozen=True)
@@ -362,6 +401,7 @@ class AzureOpenAIProvider:
         api_key: str,
         deployment: str,
         api_version: str = "2024-10-21",
+        reasoning_effort: str = "",
         client: httpx.Client | None = None,
     ) -> None:
         if not endpoint or not api_key:
@@ -373,15 +413,10 @@ class AzureOpenAIProvider:
             f"{base}/openai/deployments/{deployment}/chat/completions?api-version={api_version}"
         )
         self._api_key = api_key
+        self._reasoning_effort = reasoning_effort
         self.model_name = deployment
         self._client = client or httpx.Client(timeout=25.0)
 
-    @retry(
-        retry=retry_if_exception_type(httpx.HTTPError),
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=0.5, min=0.5, max=4.0),
-        reraise=True,
-    )
     def chat(
         self,
         messages: list[dict[str, Any]],
@@ -389,21 +424,17 @@ class AzureOpenAIProvider:
     ) -> LLMResponse:
         payload: dict[str, Any] = {
             "messages": messages,
-            "temperature": 0.2,
-            "max_tokens": 500,
+            "max_completion_tokens": MAX_COMPLETION_TOKENS,
         }
+        if self._reasoning_effort:
+            payload["reasoning_effort"] = self._reasoning_effort
         if tools:
             payload["tools"] = tools
             payload["tool_choice"] = "auto"
         try:
-            resp = self._client.post(
-                self._url,
-                headers={"api-key": self._api_key, "Content-Type": "application/json"},
-                json=payload,
-            )
-            resp.raise_for_status()
-            return _parse_openai_response(resp.json(), self.model_name)
-        except httpx.HTTPError as exc:
+            data = _post_chat(self._client, self._url, {"api-key": self._api_key}, payload)
+            return _parse_openai_response(data, self.model_name)
+        except (httpx.HTTPError, *MALFORMED_RESPONSE) as exc:
             raise ProviderError(f"Azure OpenAI request failed: {exc}") from exc
 
 
@@ -422,12 +453,6 @@ class OllamaProvider:
         self.model_name = model
         self._client = client or httpx.Client(timeout=45.0)
 
-    @retry(
-        retry=retry_if_exception_type(httpx.HTTPError),
-        stop=stop_after_attempt(2),
-        wait=wait_exponential(multiplier=0.5, min=0.5, max=2.0),
-        reraise=True,
-    )
     def chat(
         self,
         messages: list[dict[str, Any]],
@@ -441,10 +466,9 @@ class OllamaProvider:
         if tools:
             payload["tools"] = tools
         try:
-            resp = self._client.post(self._url, json=payload)
-            resp.raise_for_status()
-            return _parse_openai_response(resp.json(), self.model_name)
-        except httpx.HTTPError as exc:
+            data = _post_chat(self._client, self._url, {}, payload)
+            return _parse_openai_response(data, self.model_name)
+        except (httpx.HTTPError, *MALFORMED_RESPONSE) as exc:
             raise ProviderError(f"Ollama request failed: {exc}") from exc
 
 
@@ -475,6 +499,7 @@ def build_provider(settings: Settings) -> LLMProvider:
             api_key=settings.azure_openai_api_key.get_secret_value(),
             deployment=settings.azure_openai_deployment,
             api_version=settings.azure_openai_api_version,
+            reasoning_effort=settings.azure_openai_reasoning_effort,
         )
     if settings.provider == "ollama":
         return OllamaProvider(

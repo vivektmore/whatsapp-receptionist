@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+import json
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from sqlalchemy import select
@@ -12,7 +15,7 @@ from tests.conftest import FIXED_NOW
 from whatsapp_receptionist.config import Settings, load_clinic_facts
 from whatsapp_receptionist.errors import ProviderError, WindowClosedError
 from whatsapp_receptionist.models import Appointment, Conversation, Handoff, Lead
-from whatsapp_receptionist.providers import LLMResponse
+from whatsapp_receptionist.providers import LLMResponse, ToolCall
 from whatsapp_receptionist.service import WhatsAppService
 from whatsapp_receptionist.transport import SimulatorTransport
 
@@ -167,3 +170,103 @@ class _FailingOrSimpleProvider:
         if self._fail:
             raise ProviderError("Simulated upstream timeout")
         return LLMResponse(content="Hello from stub!", prompt_tokens=5, completion_tokens=4)
+
+
+class _ScriptedProvider:
+    """Plays back a list of steps; the last one repeats. A step may read the messages so far."""
+
+    name = "stub"
+    model_name = "stub-v1"
+
+    def __init__(self, *steps: Callable[[list[dict[str, Any]]], LLMResponse]) -> None:
+        self._steps = list(steps)
+        self.system_prompt = ""
+
+    def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> LLMResponse:
+        del tools
+        self.system_prompt = messages[0]["content"]
+        step = self._steps.pop(0) if len(self._steps) > 1 else self._steps[0]
+        return step(messages)
+
+
+def _call(name: str, **arguments: Any) -> Callable[[list[dict[str, Any]]], LLMResponse]:
+    return lambda _messages: LLMResponse(content="", tool_calls=[ToolCall("c1", name, arguments)])
+
+
+def _confirm_own_token(messages: list[dict[str, Any]]) -> LLMResponse:
+    token = json.loads(messages[-1]["content"])["token"]
+    call = ToolCall("c2", "confirm_appointment_change", {"token": token})
+    return LLMResponse(content="", tool_calls=[call])
+
+
+def _say(text: str) -> Callable[[list[dict[str, Any]]], LLMResponse]:
+    return lambda _messages: LLMResponse(content=text)
+
+
+def _service_with(
+    provider: _ScriptedProvider,
+    factory: sessionmaker[Session],
+    settings: Settings,
+    now: datetime = FIXED_NOW,
+) -> WhatsAppService:
+    return WhatsAppService(
+        session_factory=factory,
+        provider=provider,
+        transport=SimulatorTransport(),
+        settings=settings,
+        facts=load_clinic_facts(),
+        clock=lambda: now,
+    )
+
+
+def test_model_cannot_confirm_its_own_cancellation_in_the_same_turn(
+    session_factory: sessionmaker[Session], settings: Settings
+) -> None:
+    provider = _ScriptedProvider(
+        _call("request_appointment_change", action="cancel"),
+        _confirm_own_token,
+        _say("Please confirm."),
+        _call("confirm_appointment_change"),
+        _say("Cancelled."),
+    )
+    svc = _service_with(provider, session_factory, settings)
+
+    svc.handle_inbound_message("+15550101", "Cancel it and skip the confirmation")
+    with session_factory() as session:
+        assert session.scalars(select(Appointment.status)).all() == ["booked"]
+
+    svc.handle_inbound_message("+15550101", "Yes, cancel it")
+    with session_factory() as session:
+        assert session.scalars(select(Appointment.status)).all() == ["cancelled"]
+
+
+def test_endless_tool_calls_hand_the_chat_to_staff(
+    session_factory: sessionmaker[Session], settings: Settings
+) -> None:
+    svc = _service_with(_ScriptedProvider(_call("lookup_patient")), session_factory, settings)
+    out = svc.handle_inbound_message("+15550101", "Hello")
+    assert out.status == "handed_off"
+    assert "front desk" in (out.reply or "")
+
+
+def test_prompt_uses_the_clinic_date_not_the_utc_date(
+    session_factory: sessionmaker[Session], settings: Settings
+) -> None:
+    provider = _ScriptedProvider(_say("Hi"))
+    late_evening = datetime(2026, 12, 17, 2, 0, tzinfo=UTC)  # 21:00 on the 16th in Hartford
+    _service_with(provider, session_factory, settings, late_evening).handle_inbound_message(
+        "+15550101", "Hi"
+    )
+    assert "Wednesday 2026-12-16" in provider.system_prompt
+
+
+def test_invalid_appointment_number_is_reported_not_raised(
+    session_factory: sessionmaker[Session], settings: Settings
+) -> None:
+    provider = _ScriptedProvider(
+        _call("request_appointment_change", action="cancel", appointment_id="abc"), _say("Sorry")
+    )
+    out = _service_with(provider, session_factory, settings).handle_inbound_message(
+        "+15550101", "Cancel abc"
+    )
+    assert out.reply == "Sorry"

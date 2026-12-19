@@ -4,6 +4,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: Update Azure after publishing the image (untick for the first image)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -58,7 +63,7 @@ jobs:
 
   deploy:
     needs: image
-    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+    if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && inputs.deploy)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
@@ -82,3 +87,11 @@ jobs:
             --container-name app \
             --image "${IMAGE}:${{ needs.image.outputs.sha_tag }}" \
             --output none
+
+      - name: Smoke test /health
+        run: |
+          FQDN=$(az containerapp show --name ca-whatsapp-receptionist --resource-group rg-whatsapp-receptionist --query properties.configuration.ingress.fqdn -o tsv)
+          # Run logs are public; keep the app address out of them.
+          echo "::add-mask::${FQDN}"
+          # The first request after an idle spell waits for a cold start (Postgres + app).
+          curl -fsS --retry 12 --retry-delay 10 --retry-all-errors --max-time 30 --output /dev/null "https://${FQDN}/health"

@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -43,17 +44,17 @@ from whatsapp_receptionist.scheduling import (
 from whatsapp_receptionist.tools import TOOL_SCHEMAS, ToolExecutor
 from whatsapp_receptionist.transport import WhatsAppTransport
 
-MAX_TOOL_ROUNDS = 3
+MAX_TOOL_ROUNDS = 5
 HISTORY_LIMIT = 12
 REMINDER_TEMPLATE_NAME = "appointment_reminder_v1"
 
 logger = logging.getLogger("whatsapp_receptionist")
 
 
-def _log_event(event: str, **fields: Any) -> None:
+def _log_event(event: str, level: int = logging.INFO, **fields: Any) -> None:
     scrubbed = log_setup.redact_fields(fields)
     payload = {"event": event, "ts": datetime.now(UTC).isoformat(), **scrubbed}
-    logger.info(json.dumps(payload, default=str))
+    logger.log(level, json.dumps(payload, default=str))
 
 
 class WhatsAppService:
@@ -347,9 +348,9 @@ class WhatsAppService:
         executor: ToolExecutor,
         now: datetime,
     ) -> tuple[str, list[str], int, int]:
-        system_prompt = render_system_prompt(
-            self._facts, now.date(), self._settings.clinic_timezone
-        )
+        timezone_name = self._settings.clinic_timezone
+        clinic_today = now.astimezone(ZoneInfo(timezone_name)).date()
+        system_prompt = render_system_prompt(self._facts, clinic_today, timezone_name)
         history = self._load_chat_history(session, conversation.id)
         messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}, *history]
 
@@ -395,7 +396,12 @@ class WhatsAppService:
                         }
                     )
         except ProviderError as exc:
-            _log_event("provider_error_fallback", error=str(exc), conversation_id=conversation.id)
+            _log_event(
+                "provider_error_fallback",
+                level=logging.WARNING,
+                error=str(exc),
+                conversation_id=conversation.id,
+            )
             executor.execute(
                 "handoff_to_human",
                 {
@@ -414,6 +420,17 @@ class WhatsAppService:
                 completion_tokens,
             )
 
+        # The model kept calling tools without answering: hand the chat to staff.
+        executor.execute(
+            "handoff_to_human",
+            {
+                "reason": "tool_round_limit",
+                "urgency": "normal",
+                "summary": "Automated assistant could not complete the request.",
+            },
+            conversation,
+        )
+        tools_called.append("handoff_to_human")
         return (
             "I've shared your request with our front desk so they can assist you directly.",
             tools_called,

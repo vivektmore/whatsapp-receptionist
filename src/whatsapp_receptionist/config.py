@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     azure_openai_api_key: SecretStr = SecretStr("")
     azure_openai_deployment: str = "gpt-4o-mini"
     azure_openai_api_version: str = "2024-10-21"
+    # Sent only when set; some reasoning models accept tools only with "none".
+    azure_openai_reasoning_effort: str = ""
 
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "llama3.2"
@@ -205,7 +207,7 @@ def render_system_prompt(facts: ClinicFacts, today: date, timezone_name: str) ->
 
     return template.format(
         clinic_name=facts.name,
-        today_date=today.isoformat(),
+        today_date=today.strftime("%A %Y-%m-%d"),
         timezone=timezone_name,
         address=facts.address,
         phone=facts.phone,

@@ -18,3 +18,4 @@ infra/*.tfvars
 dist/
 build/
 media-src/
+!infra/*.tfvars.example

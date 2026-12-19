@@ -7,10 +7,17 @@ from typing import Any, Protocol
 from uuid import uuid4
 
 import httpx
-from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from whatsapp_receptionist.config import Settings
 from whatsapp_receptionist.errors import TransportError
+
+
+def _is_safe_to_resend(exc: BaseException) -> bool:
+    """Retry only when Meta did not accept the message, so a patient never gets it twice."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in {429, 503}
+    return isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
 
 
 @dataclass(frozen=True)
@@ -129,23 +136,24 @@ class MetaCloudTransport:
         return self._post(payload)
 
     @retry(
-        retry=retry_if_exception_type(httpx.HTTPError),
+        retry=retry_if_exception(_is_safe_to_resend),
         stop=stop_after_attempt(3),
         wait=wait_exponential(multiplier=0.5, min=0.5, max=4.0),
         reraise=True,
     )
+    def _send(self, payload: dict[str, Any]) -> dict[str, Any]:
+        resp = self._client.post(
+            self._url,
+            headers={"Authorization": f"Bearer {self._access_token}"},
+            json=payload,
+        )
+        resp.raise_for_status()
+        data: dict[str, Any] = resp.json()
+        return data
+
     def _post(self, payload: dict[str, Any]) -> OutboundResult:
         try:
-            resp = self._client.post(
-                self._url,
-                headers={
-                    "Authorization": f"Bearer {self._access_token}",
-                    "Content-Type": "application/json",
-                },
-                json=payload,
-            )
-            resp.raise_for_status()
-            data: dict[str, Any] = resp.json()
+            data = self._send(payload)
             messages = data.get("messages", [])
             msg_id = str(messages[0]["id"]) if messages else f"meta_{uuid4().hex[:12]}"
             return OutboundResult(provider_message_id=msg_id, transport=self.name)

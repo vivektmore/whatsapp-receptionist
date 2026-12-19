@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -46,6 +48,18 @@ def test_postgres_migrations_roles_and_dedup() -> None:
             r2 = svc.handle_inbound_message("+15550190", "What are your hours?", wamid="wamid.pg.1")
             assert r1.duplicate is False
             assert r2.duplicate is True
+
+            # Two patients asking for the same slot at once: exactly one gets it.
+            ask = "Book a checkup on 2030-01-07 at 10:00"
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                turns = list(
+                    pool.map(
+                        lambda phone: svc.handle_inbound_message(phone, ask),
+                        ["+15550191", "+15550192"],
+                    )
+                )
+            replies = sorted((turn.reply or "")[:6] for turn in turns)
+            assert replies == ["Booked", "That t"]
 
             with (
                 pytest.raises(SQLAlchemyError),

@@ -38,6 +38,7 @@ from whatsapp_receptionist.models import (
     utcnow,
 )
 from whatsapp_receptionist.providers import LLMProvider, build_provider
+from whatsapp_receptionist.scheduling import format_local_slot
 from whatsapp_receptionist.security import verify_admin_api_key, verify_meta_signature
 from whatsapp_receptionist.service import WhatsAppService, configure_logging
 from whatsapp_receptionist.transport import WhatsAppTransport, build_transport
@@ -86,7 +87,7 @@ def create_app(
         clock=clock,
     )
 
-    app = FastAPI(title="Swanvik WhatsApp Receptionist", version="0.1.0")
+    app = FastAPI(title="Swanvik WhatsApp Receptionist", version="1.0.0")
     app.state.engine = engine
     app.state.service = service
     app.state.settings = cfg
@@ -146,10 +147,15 @@ def create_app(
         return {"status": "accepted", "queued": len(inbound)}
 
     @app.post("/api/simulator/send", response_model=TurnOutcome)
-    def simulator_send(req: SimulatorMessageRequest) -> TurnOutcome:
+    def simulator_send(
+        req: SimulatorMessageRequest, x_api_key: str | None = Header(default=None)
+    ) -> TurnOutcome:
         if cfg.whatsapp_transport == "meta":
             # With the live transport this route would message real numbers; keep it off.
             raise HTTPException(status_code=404, detail="Not Found")
+        if cfg.app_env == "production":
+            # A hosted simulator spends model tokens and writes bookings: staff only.
+            _require_admin(x_api_key)
         try:
             return service.handle_inbound_message(req.phone, req.text, wamid=req.wamid)
         except SchedulingError as exc:
@@ -269,6 +275,7 @@ def create_app(
                         "patient_phone": patient.phone if patient else "",
                         "service_code": a.service_code,
                         "start_at": a.start_at.isoformat(),
+                        "start_local": format_local_slot(a.start_at, cfg.clinic_timezone),
                         "status": a.status,
                         "reminder_sent_at": (
                             a.reminder_sent_at.isoformat() if a.reminder_sent_at else None

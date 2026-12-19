@@ -43,3 +43,19 @@ def test_meta_transport_sends_text_and_template() -> None:
 def test_build_transport_defaults_to_simulator() -> None:
     tr = build_transport(Settings(whatsapp_transport="simulator"))
     assert tr.name == "simulator"
+
+
+@pytest.mark.parametrize(("status", "expected_calls"), [(429, 3), (500, 1)])
+def test_meta_transport_resends_only_when_the_message_was_not_accepted(
+    status: int, expected_calls: int
+) -> None:
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(status)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(TransportError):
+        MetaCloudTransport("tok", "12345", client=client).send_text("+15550101", "Hi")
+    assert len(calls) == expected_calls

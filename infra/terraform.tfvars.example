@@ -1,0 +1,19 @@
+# Copy to terraform.tfvars (git-ignored) and replace every value with your own.
+subscription_id = "00000000-0000-0000-0000-000000000000"
+image           = "ghcr.io/<github-owner>/whatsapp-receptionist:sha-<commit>"
+
+# fake runs on offline rules; azure needs the endpoint and deployment below.
+# Pass the key in the shell instead of this file: TF_VAR_azure_openai_api_key
+provider_mode                 = "fake"
+azure_openai_endpoint         = ""
+azure_openai_deployment       = ""
+azure_openai_reasoning_effort = ""
+input_cost_per_million        = "0.15"
+output_cost_per_million       = "0.60"
+
+# In the currency your subscription bills in.
+monthly_budget_usd    = 40
+budget_contact_emails = ["you@example.com"]
+
+# owner/name, or owner@<owner-id>/name@<repo-id> when GitHub uses immutable IDs.
+github_repo = "<github-owner>/whatsapp-receptionist"

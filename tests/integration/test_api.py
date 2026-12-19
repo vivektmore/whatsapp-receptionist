@@ -143,3 +143,24 @@ def test_simulator_route_is_off_with_the_live_meta_transport(
             json={"phone": "+15555550142", "text": "Book a cleaning tomorrow at 10"},
         )
     assert r.status_code == 404
+
+
+def test_simulator_needs_the_admin_key_in_production(tmp_path: object, settings: Settings) -> None:
+    cfg = settings.model_copy(
+        update={
+            "app_env": "production",
+            "database_url_admin": f"sqlite:///{tmp_path}/prod.db",
+            "database_url_app": f"sqlite:///{tmp_path}/prod.db",
+        }
+    )
+    engine = build_engine(cfg.effective_app_database_url)
+    Base.metadata.create_all(engine)
+    engine.dispose()
+    message = {"phone": "+15555550143", "text": "What are your opening hours?"}
+    app = create_app(settings=cfg, provider=FakeProvider(), transport=SimulatorTransport())
+    with TestClient(app) as client:
+        assert client.post("/api/simulator/send", json=message).status_code == 401
+        ok = client.post(
+            "/api/simulator/send", json=message, headers={"X-API-Key": "test-admin-key"}
+        )
+    assert ok.status_code == 200
