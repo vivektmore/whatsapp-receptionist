@@ -66,5 +66,6 @@ jobs:
         with:
           terraform_version: 1.17.3
       - run: terraform fmt -check -recursive
-      - run: terraform init -backend=false -input=false
+      # -lockfile=readonly fails on provider hashes missing from .terraform.lock.hcl.
+      - run: terraform init -backend=false -input=false -lockfile=readonly
       - run: terraform validate
