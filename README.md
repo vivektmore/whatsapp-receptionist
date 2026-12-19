@@ -1,4 +1,8 @@
-# Swanvik WhatsApp Receptionist (`whatsapp-receptionist`)
+# Swanvik WhatsApp Receptionist
+
+[![CI](https://github.com/vivektmore/whatsapp-receptionist/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vivektmore/whatsapp-receptionist/actions/workflows/ci.yml)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 AI WhatsApp receptionist for **Swanvik Dental Studio**: answers clinic questions from grounded facts, checks real-time availability, books/reschedules/cancels appointments with two-step confirmation, captures leads, sends template reminders, and hands urgent or human-requested chats to the front desk.
 
@@ -21,10 +25,11 @@ Inbound messages enter via Meta `/webhook` or `/api/simulator/send`, pass HMAC a
 
 ## Quick Start
 ```bash
-cp .env.example .env
+cp .env.example .env          # then update .env for your own configuration
 docker compose up -d --build
 uv run python scripts/smoke.py
 ```
+Open http://127.0.0.1:8000. The example settings run offline without any keys. To use your own model, set `PROVIDER=azure` (or `ollama`) and fill in its settings in `.env`.
 
 ## Failure Modes
 | Failure / Edge Case | Handling |
@@ -32,16 +37,23 @@ uv run python scripts/smoke.py
 | Duplicate Meta webhook delivery | `wamid` uniqueness check returns idempotently without double-booking |
 | Invalid webhook HMAC signature | Rejected with HTTP `401` before parsing |
 | Outbound message past 24-hour window | Blocked for freeform text; routed through approved template reminder |
-| Cancel / reschedule request | Requires explicit two-step patient confirmation before mutating booking |
+| Cancel / reschedule request | Nothing changes until the patient confirms in a new message; the model can't confirm on their behalf in the same turn |
+| Two patients want the same slot at once | Calendar writes are serialized in Postgres: one is booked, the other is told the slot is taken |
+| Model throttled, down or returns a broken reply | Retries network and server errors, then hands the chat to the front desk |
+| Message blocked by the content filter | No reply is generated; the chat goes to the front desk |
 | Dental emergency or human request | Triggers `handoff_to_human` and silences bot until front desk resolves |
 
-## Numbers (Measured 2026-12-19, Offline Suite)
+## Numbers (Measured 2026-12-19)
 | Metric | Result |
 |---|---|
-| Unit & integration tests | 33 passed |
-| Branch coverage | 86.12% (gate >= 80%) |
-| Scripted eval scenarios | 21 / 21 passed (100.0%) |
-| Avg offline turn latency | 3.4 ms |
+| Automated tests | 46 passed |
+| Branch coverage | 87% (gate >= 80%) |
+| Scripted scenarios, offline rules (CI) | 21 / 21 |
+| Scripted scenarios, Azure OpenAI `gpt-6.1-terra` | 21 / 21 in three runs in a row |
+| Average reply time, live model | 2.1 s |
+| Average model cost per patient message | $0.0019 |
+
+Live runs accept equivalent wordings of the same fact ("8 AM" for "08:00"); tool calls and conversation status are checked exactly.
 
 ## Tech Stack
 Python 3.12, `uv`, FastAPI, SQLAlchemy 2.x, Alembic, PostgreSQL 16, Pydantic v2, Tenacity, Docker, Terraform (Azure Container Apps), GitHub Actions.
@@ -63,10 +75,10 @@ Python 3.12, `uv`, FastAPI, SQLAlchemy 2.x, Alembic, PostgreSQL 16, Pydantic v2,
 - `docs/adr/0005-azure-postgres-sidecar-and-least-privilege-roles.md`
 
 ## Deploy to Azure
-Provision the Azure Container App (with Postgres 16 sidecar and `min_replicas = 0`) from `infra/` via `terraform init && terraform apply` (set `budget_contact_emails` in a git-ignored `terraform.tfvars` so the $20/$40 budget alerts reach you), then push a semantic version tag (`git tag v1.0.0 && git push origin v1.0.0`) to trigger `.github/workflows/deploy.yml` (GHCR push, Azure OIDC update, and `/health` + smoke verification). Tear down all cloud resources cleanly at any time with `terraform destroy` inside `infra/`.
+Terraform creates the app (scales to zero when idle) and a version tag deploys it through GitHub Actions without stored Azure passwords. [docs/deploying.md](docs/deploying.md) has the steps, the costs to watch and how to connect a real WhatsApp number.
 
 ## Possible Next Steps
-- Connect a live Meta Cloud API test number and record a live Azure OpenAI eval run.
+- Connect a live Meta Cloud API number.
 - Add multilingual WhatsApp templates and calendar sync with `voice-receptionist`.
 
 ## Production & Engineering Standards

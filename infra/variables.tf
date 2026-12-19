@@ -9,16 +9,15 @@ variable "location" {
   description = "Azure region"
 }
 
-variable "image_tag" {
+variable "image" {
   type        = string
-  default     = "latest"
-  description = "GHCR container image tag"
+  description = "Image for the first apply, e.g. ghcr.io/<owner>/whatsapp-receptionist:sha-<commit>; later releases come from the Deploy workflow"
 }
 
 variable "github_repo" {
   type        = string
   default     = "vivektmore/whatsapp-receptionist"
-  description = "GitHub repository in owner/name format for OIDC deploy"
+  description = "Repository part of GitHub's OIDC subject: owner/name, or owner@<owner-id>/name@<repo-id> when the repository uses immutable IDs"
 }
 
 variable "provider_mode" {
@@ -52,6 +51,24 @@ variable "azure_openai_deployment" {
   description = "Azure OpenAI chat deployment name"
 }
 
+variable "azure_openai_reasoning_effort" {
+  type        = string
+  default     = ""
+  description = "Sent with each model call when set; use none for reasoning models that only accept tools with reasoning off"
+}
+
+variable "input_cost_per_million" {
+  type        = string
+  default     = "0.15"
+  description = "USD per 1M input tokens, used for the cost shown per reply"
+}
+
+variable "output_cost_per_million" {
+  type        = string
+  default     = "0.60"
+  description = "USD per 1M output tokens, used for the cost shown per reply"
+}
+
 variable "whatsapp_access_token" {
   type        = string
   default     = ""
@@ -74,7 +91,7 @@ variable "tags" {
 }
 
 variable "monthly_budget_usd" {
-  description = "Monthly budget for this resource group; alerts fire at 50% and 100%."
+  description = "Monthly budget for this resource group, in the subscription's billing currency; alerts fire at 50% and 100%."
   type        = number
   default     = 40
 }

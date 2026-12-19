@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from whatsapp_receptionist.config import ClinicFacts
+from whatsapp_receptionist.db import acquire_schedule_lock
 from whatsapp_receptionist.errors import ConfirmationError, SchedulingError
 from whatsapp_receptionist.models import (
     Appointment,
@@ -108,13 +109,13 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "function": {
             "name": "confirm_appointment_change",
             "description": (
-                "Execute a previously requested cancellation or reschedule "
-                "using its confirmation token."
+                "Execute a previously requested cancellation or reschedule after the patient "
+                "agreed in a new message. Omit the token to use the latest open request."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {"token": {"type": "string"}},
-                "required": ["token"],
+                "required": [],
             },
         },
     },
@@ -169,6 +170,7 @@ class ToolExecutor:
         self._facts = facts
         self._tz = timezone_name
         self._now = ensure_utc(now_utc)
+        self._tokens_issued_this_turn: set[str] = set()
 
     def execute(
         self,
@@ -301,6 +303,7 @@ class ToolExecutor:
         if service is None:
             raise SchedulingError(f"Unknown service code: {service_code}")
 
+        acquire_schedule_lock(self._session)
         start_utc = parse_local_slot(date_str, time_str, self._tz)
         end_utc = validate_requested_slot(
             self._facts, start_utc, service, self._tz, self._booked_ranges(), self._now
@@ -358,7 +361,7 @@ class ToolExecutor:
         if appt_id is not None:
             appt = self._session.scalar(
                 select(Appointment).where(
-                    Appointment.id == int(appt_id),
+                    Appointment.id == _as_int(appt_id),
                     Appointment.patient_id == patient.id,
                     Appointment.status == "booked",
                 )
@@ -408,6 +411,7 @@ class ToolExecutor:
         )
         self._session.add(pending)
         self._session.flush()
+        self._tokens_issued_this_turn.add(token)
 
         return {
             "ok": True,
@@ -424,14 +428,23 @@ class ToolExecutor:
         self, arguments: dict[str, Any], conversation: Conversation
     ) -> dict[str, Any]:
         token = str(arguments.get("token", "")).strip().upper()
-        pending = self._session.scalar(
-            select(PendingConfirmation).where(
-                PendingConfirmation.token == token,
-                PendingConfirmation.conversation_id == conversation.id,
-            )
+        stmt = select(PendingConfirmation).where(
+            PendingConfirmation.conversation_id == conversation.id
         )
+        if token:
+            stmt = stmt.where(PendingConfirmation.token == token)
+        else:
+            stmt = stmt.where(PendingConfirmation.consumed_at.is_(None)).order_by(
+                PendingConfirmation.expires_at.desc()
+            )
+        pending = self._session.scalar(stmt.limit(1))
         if pending is None:
             raise ConfirmationError("Invalid confirmation code. Please request the change again.")
+        if pending.token in self._tokens_issued_this_turn:
+            # The model may not answer its own question: the patient has to reply first.
+            raise ConfirmationError(
+                f"Please reply YES or {pending.token} to confirm this change first."
+            )
         if pending.consumed_at is not None:
             raise ConfirmationError("That confirmation code was already used.")
         if ensure_utc(pending.expires_at) < self._now:
@@ -439,6 +452,7 @@ class ToolExecutor:
                 "That confirmation code has expired. Please request the change again."
             )
 
+        acquire_schedule_lock(self._session)
         appt = self._session.get(Appointment, pending.appointment_id)
         if appt is None or appt.status != "booked":
             raise ConfirmationError("The target appointment is no longer active.")
@@ -551,3 +565,10 @@ class ToolExecutor:
             stmt = stmt.where(Appointment.id != exclude_id)
         rows = self._session.execute(stmt).all()
         return [(row[0], row[1]) for row in rows]
+
+
+def _as_int(value: Any) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError) as exc:
+        raise ConfirmationError(f"Invalid appointment number: {value}") from exc

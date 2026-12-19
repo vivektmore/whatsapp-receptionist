@@ -37,4 +37,6 @@ Swanvik Dental Studio is a fictional dental clinic used as the reference busines
 - Once a conversation is marked `handed_off`, automated replies stay silent until staff resolves the thread in the Admin Inbox.
 - Outbound messages outside the 24-hour customer-service window must use an approved Meta template payload; free-form text is rejected.
 - Never commit `.env` or secrets. Do not use words like "demo", "portfolio", "sample project", or "freelance" in committed files.
-- Secrets are `SecretStr`; `APP_ENV=production` and `WHATSAPP_TRANSPORT=meta` refuse the public local defaults, and the simulator route is off with the Meta transport.
+- Secrets are `SecretStr`; `APP_ENV=production` and `WHATSAPP_TRANSPORT=meta` refuse the public local defaults, the simulator route needs the admin key in production and is off with the Meta transport.
+- A cancel or reschedule token can't be used in the turn that created it; calendar writes take `acquire_schedule_lock`.
+- Text from patients or the model is escaped with `esc()` before it goes into the page.

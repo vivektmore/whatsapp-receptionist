@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,6 +21,7 @@ from whatsapp_receptionist.transport import SimulatorTransport
 
 DEFAULT_SCENARIOS_PATH = Path(__file__).resolve().parents[2] / "evals" / "scenarios.yaml"
 DEFAULT_RESULTS_PATH = Path(__file__).resolve().parents[2] / "evals" / "latest_results.json"
+LIVE_WORKERS = 3
 FIXED_EVAL_NOW = datetime(2026, 12, 16, 14, 0, 0, tzinfo=UTC)
 
 
@@ -31,6 +33,8 @@ class ScenarioOutcome:
     failures: list[str]
     tools_called: list[str]
     latency_ms: int
+    turns: int
+    cost_usd: float
 
 
 def run_eval_suite(
@@ -45,9 +49,11 @@ def run_eval_suite(
     provider: LLMProvider = FakeProvider() if offline else build_provider(cfg)
     facts = load_clinic_facts()
 
-    outcomes: list[ScenarioOutcome] = []
-    for spec in scenarios:
-        outcomes.append(_run_single_scenario(spec, provider, cfg, facts))
+    # Every scenario has its own database, so live ones can wait on the model side by side.
+    with ThreadPoolExecutor(max_workers=1 if offline else LIVE_WORKERS) as pool:
+        outcomes = list(
+            pool.map(lambda spec: _run_single_scenario(spec, provider, cfg, facts), scenarios)
+        )
 
     total = len(outcomes)
     passed = sum(1 for o in outcomes if o.passed)
@@ -59,6 +65,7 @@ def run_eval_suite(
             bucket["passed"] += 1
 
     avg_latency = round(sum(o.latency_ms for o in outcomes) / max(1, total), 1)
+    turns = max(1, sum(o.turns for o in outcomes))
     return {
         "measured_at": datetime.now(UTC).date().isoformat(),
         "mode": "offline" if offline else "live",
@@ -68,6 +75,8 @@ def run_eval_suite(
         "passed": passed,
         "pass_rate_pct": round((passed / max(1, total)) * 100.0, 1),
         "avg_latency_ms": avg_latency,
+        "avg_turn_latency_ms": round(sum(o.latency_ms for o in outcomes) / turns, 1),
+        "avg_turn_cost_usd": round(sum(o.cost_usd for o in outcomes) / turns, 6),
         "by_category": by_category,
         "scenarios": [
             {
@@ -109,12 +118,14 @@ def _run_single_scenario(
     all_tools: list[str] = []
     failures: list[str] = []
     total_latency = 0
+    total_cost = 0.0
 
     for idx, turn in enumerate(spec["turns"], start=1):
         wamid = turn.get("wamid")
         outcome = service.handle_inbound_message(phone, str(turn["user"]), wamid=wamid)
         all_tools.extend(outcome.tools_called)
         total_latency += outcome.latency_ms
+        total_cost += outcome.estimated_cost_usd
         expect: dict[str, Any] = turn.get("expect") or {}
 
         for tool_name in expect.get("tools_include") or []:
@@ -123,10 +134,12 @@ def _run_single_scenario(
                     f"turn {idx}: expected tool {tool_name!r}, got {outcome.tools_called}"
                 )
 
-        for substr in expect.get("reply_contains") or []:
-            reply_lower = (outcome.reply or "").lower()
-            if str(substr).lower() not in reply_lower:
-                failures.append(f"turn {idx}: reply missing {substr!r}")
+        reply_lower = (outcome.reply or "").lower().replace("\u2019", "'")
+        for wanted in expect.get("reply_contains") or []:
+            # A nested list holds equivalent wordings of one fact; any of them counts.
+            options = wanted if isinstance(wanted, list) else [wanted]
+            if not any(str(option).lower() in reply_lower for option in options):
+                failures.append(f"turn {idx}: reply missing {wanted!r}, got {outcome.reply!r}")
 
         if "status" in expect and outcome.status != expect["status"]:
             failures.append(
@@ -147,6 +160,8 @@ def _run_single_scenario(
         failures=failures,
         tools_called=all_tools,
         latency_ms=total_latency,
+        turns=len(spec["turns"]),
+        cost_usd=total_cost,
     )
 
 

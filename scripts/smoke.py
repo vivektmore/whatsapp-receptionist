@@ -19,14 +19,15 @@ def main() -> int:
     ).rstrip("/")
     api_key = os.environ.get("ADMIN_API_KEY", "wrc_local_development_key_not_secret")
 
-    with httpx.Client(timeout=15.0) as client:
+    with httpx.Client(timeout=60.0) as client:
         r = client.get(f"{base_url}/health")
         r.raise_for_status()
         _require(r.json()["status"] == "ok", f"Unexpected health payload: {r.text}")
 
         r = client.post(
             f"{base_url}/api/simulator/send",
-            json={"phone": "+15550199", "text": "What are your opening hours?"},
+            headers={"X-API-Key": api_key},
+            json={"phone": "+15555550199", "text": "What are your opening hours?"},
         )
         r.raise_for_status()
         _require("08:00" in (r.json().get("reply") or ""), f"Unexpected FAQ reply: {r.text}")

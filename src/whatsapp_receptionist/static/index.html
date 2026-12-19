@@ -49,7 +49,7 @@
       display: flex;
       flex-direction: column;
       overflow: hidden;
-      min-height: 620px;
+      height: max(560px, calc(100vh - 130px));
     }
     .panel-header {
       padding: 12px 16px;
@@ -141,6 +141,7 @@
       <span>Swanvik Dental Studio · WhatsApp Cloud API &amp; Front-Desk Handoff</span>
     </div>
     <div>
+      <span id="notice" role="status" style="margin-right: 10px;"></span>
       <button class="secondary" onclick="runReminders()">Send Due Reminders</button>
     </div>
   </header>
@@ -169,7 +170,7 @@
       </div>
       <div style="padding: 8px 14px; border-bottom: 1px solid var(--border); display: flex; gap: 8px; align-items: center;">
         <label for="apiKey" style="font-size: 12px; color: var(--muted);">Admin API Key:</label>
-        <input id="apiKey" type="text" value="wrc_local_development_key_not_secret" style="flex: 1; font-size: 12px;" />
+        <input id="apiKey" type="password" autocomplete="off" style="flex: 1; font-size: 12px;" />
         <button class="secondary" onclick="refreshAdmin()">Refresh</button>
       </div>
       <div id="adminBody" class="admin-body"></div>
@@ -182,6 +183,23 @@
 
   <script>
     let currentTab = 'conversations';
+
+    // The key stays in this browser tab; the public local default is filled in only on this machine.
+    const keyInput = document.getElementById('apiKey');
+    const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
+    keyInput.value = sessionStorage.getItem('adminApiKey')
+      || (isLocal ? 'wrc_local_development_key_not_secret' : '');
+    keyInput.addEventListener('change', () => {
+      sessionStorage.setItem('adminApiKey', keyInput.value.trim());
+      refreshAdmin();
+    });
+
+    // Patients write the text shown here, so it must never be read as HTML.
+    function esc(value) {
+      const el = document.createElement('div');
+      el.textContent = value ?? '';
+      return el.innerHTML.replaceAll('"', '&quot;');
+    }
 
     function switchTab(tab, btn) {
       currentTab = tab;
@@ -199,20 +217,41 @@
       textEl.value = '';
       appendBubble('in', text, 'patient');
 
-      const res = await fetch('/api/simulator/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone, text })
-      });
-      const data = await res.json();
-      if (data.suppressed_by_handoff) {
+      const typing = appendBubble('out', 'typing…', 'assistant');
+      let res, data;
+      try {
+        res = await fetch('/api/simulator/send', {
+          method: 'POST',
+          headers: apiHeaders(),
+          body: JSON.stringify({ phone, text })
+        });
+        data = await res.json();
+      } catch {
+        data = null;
+      }
+      typing.remove();
+      if (!data || !res.ok) {
+        const reason = res?.status === 401 ? 'Enter the admin API key to use the simulator.' : 'The message could not be sent. Try again.';
+        appendBubble('out', reason, 'system');
+      } else if (data.suppressed_by_handoff) {
         appendBubble('out', '(Bot silent — conversation is handed off to front-desk staff)', 'system');
       } else if (data.reply) {
-        const meta = `assistant · ${data.latency_ms}ms` + (data.tools_called?.length ? ` · tools: ${data.tools_called.join(', ')}` : '');
+        const meta = `assistant · ${data.latency_ms}ms` + (data.estimated_cost_usd ? ` · $${data.estimated_cost_usd.toFixed(4)}` : '') + (data.tools_called?.length ? ` · tools: ${data.tools_called.join(', ')}` : '');
         appendBubble('out', data.reply, meta);
       }
       refreshAdmin();
     }
+
+    // Show the chosen patient's own thread when the number changes.
+    document.getElementById('simPhone').addEventListener('change', async (ev) => {
+      const log = document.getElementById('chatLog');
+      log.replaceChildren();
+      const digits = ev.target.value.replace(/\D/g, '');
+      const res = await fetch('/api/admin/conversations', { headers: apiHeaders() });
+      if (!res.ok) return;
+      const thread = (await res.json()).conversations.find(c => c.phone === `+${digits}`);
+      (thread?.messages || []).forEach(m => appendBubble(m.direction === 'inbound' ? 'in' : 'out', m.body, m.sender_type));
+    });
 
     function appendBubble(dir, text, meta) {
       const log = document.getElementById('chatLog');
@@ -225,6 +264,7 @@
       div.appendChild(m);
       log.appendChild(div);
       log.scrollTop = log.scrollHeight;
+      return div;
     }
 
     function apiHeaders() {
@@ -256,12 +296,12 @@
       container.innerHTML = items.map(c => `
         <div class="card-item">
           <div style="display:flex; justify-content:space-between; align-items:center;">
-            <strong>${c.phone}</strong>
+            <strong>${esc(c.phone)}</strong>
             <span class="badge ${c.status}">${c.status}</span>
           </div>
-          ${c.open_handoff ? `<p style="color:#991b1b; margin:6px 0;"><strong>Handoff (${c.open_handoff.urgency}):</strong> ${c.open_handoff.summary}</p>` : ''}
+          ${c.open_handoff ? `<p style="color:#991b1b; margin:6px 0;"><strong>Handoff (${c.open_handoff.urgency}):</strong> ${esc(c.open_handoff.summary)}</p>` : ''}
           <div style="margin:6px 0; color:#374151;">
-            ${(c.messages || []).slice(-3).map(m => `<div><em>${m.sender_type}:</em> ${m.body}</div>`).join('')}
+            ${(c.messages || []).slice(-3).map(m => `<div><em>${m.sender_type}:</em> ${esc(m.body)}</div>`).join('')}
           </div>
           <div style="display:flex; gap:6px; margin-top:8px;">
             <input id="reply-${c.id}" type="text" placeholder="Reply as front desk..." />
@@ -276,9 +316,9 @@
       if (!items.length) { container.innerHTML = '<p>No appointments.</p>'; return; }
       container.innerHTML = items.map(a => `
         <div class="card-item">
-          <strong>#${a.id} · ${a.patient_name} (${a.patient_phone})</strong><br/>
+          <strong>#${a.id} · ${esc(a.patient_name)} (${esc(a.patient_phone)})</strong><br/>
           Service: ${a.service_code} · Status: <span class="badge ${a.status}">${a.status}</span><br/>
-          Start (UTC): ${a.start_at} · Reminder: ${a.reminder_sent_at || 'pending'}
+          Start: ${esc(a.start_local)} · Reminder: ${a.reminder_sent_at || 'pending'}
         </div>
       `).join('');
     }
@@ -287,8 +327,8 @@
       if (!items.length) { container.innerHTML = '<p>No leads captured yet.</p>'; return; }
       container.innerHTML = items.map(l => `
         <div class="card-item">
-          <strong>#${l.id} · ${l.full_name || 'Prospective Patient'} (${l.phone})</strong><br/>
-          Interest: ${l.interest} · Window: ${l.preferred_window || 'flexible'} · Status: ${l.status}
+          <strong>#${l.id} · ${esc(l.full_name || 'Prospective Patient')} (${esc(l.phone)})</strong><br/>
+          Interest: ${esc(l.interest)} · Window: ${esc(l.preferred_window || 'flexible')} · Status: ${l.status}
         </div>
       `).join('');
     }
@@ -321,7 +361,9 @@
         headers: apiHeaders()
       });
       const data = await res.json();
-      alert(`Reminders checked: ${data.checked}, sent: ${data.sent}, skipped: ${data.skipped}`);
+      document.getElementById('notice').textContent = res.ok
+        ? `Reminders checked: ${data.checked}, sent: ${data.sent}, skipped: ${data.skipped}`
+        : `Reminders failed: HTTP ${res.status}`;
       refreshAdmin();
     }
 

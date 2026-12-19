@@ -194,7 +194,7 @@ resource "azurerm_container_app" "app" {
 
     container {
       name    = "app"
-      image   = "ghcr.io/${var.github_repo}:${var.image_tag}"
+      image   = var.image
       cpu     = 0.5
       memory  = "1Gi"
       command = ["sh", "-c", "whatsapp-receptionist bootstrap && exec whatsapp-receptionist serve"]
@@ -254,6 +254,18 @@ resource "azurerm_container_app" "app" {
       env {
         name  = "AZURE_OPENAI_DEPLOYMENT"
         value = var.azure_openai_deployment
+      }
+      env {
+        name  = "AZURE_OPENAI_REASONING_EFFORT"
+        value = var.azure_openai_reasoning_effort
+      }
+      env {
+        name  = "INPUT_COST_PER_MILLION"
+        value = var.input_cost_per_million
+      }
+      env {
+        name  = "OUTPUT_COST_PER_MILLION"
+        value = var.output_cost_per_million
       }
 
       startup_probe {
