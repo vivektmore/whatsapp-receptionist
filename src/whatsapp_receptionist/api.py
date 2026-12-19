@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
@@ -92,7 +93,7 @@ def create_app(
 
     def _require_admin(x_api_key: str | None) -> None:
         try:
-            verify_admin_api_key(x_api_key, cfg.admin_api_key)
+            verify_admin_api_key(x_api_key, cfg.admin_api_key.get_secret_value())
         except UnauthorizedError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
 
@@ -118,7 +119,9 @@ def create_app(
         hub_verify_token: str = Query(default="", alias="hub.verify_token"),
         hub_challenge: str = Query(default="", alias="hub.challenge"),
     ) -> Response:
-        if hub_mode == "subscribe" and hub_verify_token == cfg.whatsapp_verify_token:
+        if hub_mode == "subscribe" and hmac.compare_digest(
+            hub_verify_token, cfg.whatsapp_verify_token.get_secret_value()
+        ):
             return Response(content=hub_challenge, media_type="text/plain")
         raise HTTPException(status_code=403, detail="Webhook verification failed")
 
@@ -130,7 +133,9 @@ def create_app(
     ) -> dict[str, Any]:
         raw_body = await request.body()
         try:
-            verify_meta_signature(raw_body, x_hub_signature_256, cfg.whatsapp_app_secret)
+            verify_meta_signature(
+                raw_body, x_hub_signature_256, cfg.whatsapp_app_secret.get_secret_value()
+            )
         except InvalidSignatureError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
 
@@ -142,6 +147,9 @@ def create_app(
 
     @app.post("/api/simulator/send", response_model=TurnOutcome)
     def simulator_send(req: SimulatorMessageRequest) -> TurnOutcome:
+        if cfg.whatsapp_transport == "meta":
+            # With the live transport this route would message real numbers; keep it off.
+            raise HTTPException(status_code=404, detail="Not Found")
         try:
             return service.handle_inbound_message(req.phone, req.text, wamid=req.wamid)
         except SchedulingError as exc:

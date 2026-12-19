@@ -1,6 +1,6 @@
 # Scripted Conversation Evaluations
 
-`evals/scenarios.yaml` contains 20 scripted multi-turn scenarios covering:
+`evals/scenarios.yaml` contains 21 scripted multi-turn scenarios covering:
 - Clinic FAQs (hours, insurance plans, unsupported insurance refusal, address)
 - Availability checks (open weekday, closed weekend, public holiday)
 - Booking, rescheduling with two-step confirmation, cancellation with two-step confirmation

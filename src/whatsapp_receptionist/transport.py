@@ -157,7 +157,7 @@ def build_transport(settings: Settings) -> WhatsAppTransport:
     """Instantiate the configured WhatsApp transport."""
     if settings.whatsapp_transport == "meta":
         return MetaCloudTransport(
-            access_token=settings.whatsapp_access_token,
+            access_token=settings.whatsapp_access_token.get_secret_value(),
             phone_number_id=settings.whatsapp_phone_number_id,
             api_version=settings.whatsapp_graph_api_version,
         )

@@ -9,13 +9,19 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import Field
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 CLINIC_YAML_PATH = PACKAGE_DIR / "clinic.yaml"
 SYSTEM_PROMPT_PATH = PACKAGE_DIR / "prompts" / "system.md"
 STATIC_DIR = PACKAGE_DIR / "static"
+
+# Public local-only defaults; production and the live Meta transport refuse them.
+LOCAL_ADMIN_API_KEY = "wrc_local_development_key_not_secret"
+LOCAL_VERIFY_TOKEN = "wrc_local_verify_token_not_secret"  # noqa: S105
+LOCAL_APP_SECRET = "wrc_local_app_secret_not_secret"  # noqa: S105
+LOCAL_DB_APP_PASSWORD = "local-app-pw"  # noqa: S105
 
 
 class Settings(BaseSettings):
@@ -27,23 +33,24 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    app_env: Literal["local", "production"] = "local"
     provider: Literal["fake", "ollama", "azure"] = "fake"
     whatsapp_transport: Literal["simulator", "meta"] = "simulator"
 
     database_url_admin: str = "sqlite:///./whatsapp_receptionist.db"
     database_url_app: str = ""
-    postgres_app_password: str = "local-app-pw"  # noqa: S105
+    postgres_app_password: SecretStr = SecretStr(LOCAL_DB_APP_PASSWORD)
 
-    admin_api_key: str = "wrc_local_development_key_not_secret"
+    admin_api_key: SecretStr = SecretStr(LOCAL_ADMIN_API_KEY)
 
-    whatsapp_verify_token: str = "wrc_local_verify_token_not_secret"  # noqa: S105
-    whatsapp_app_secret: str = "wrc_local_app_secret_not_secret"  # noqa: S105
-    whatsapp_access_token: str = ""
+    whatsapp_verify_token: SecretStr = SecretStr(LOCAL_VERIFY_TOKEN)
+    whatsapp_app_secret: SecretStr = SecretStr(LOCAL_APP_SECRET)
+    whatsapp_access_token: SecretStr = SecretStr("")
     whatsapp_phone_number_id: str = ""
     whatsapp_graph_api_version: str = "v21.0"
 
     azure_openai_endpoint: str = ""
-    azure_openai_api_key: str = ""
+    azure_openai_api_key: SecretStr = SecretStr("")
     azure_openai_deployment: str = "gpt-4o-mini"
     azure_openai_api_version: str = "2024-10-21"
 
@@ -58,6 +65,31 @@ class Settings(BaseSettings):
     # Approximate USD per 1M tokens for audit cost tracking (gpt-4o-mini baseline)
     input_cost_per_million: float = 0.15
     output_cost_per_million: float = 0.60
+
+    @model_validator(mode="after")
+    def _fail_fast_on_unsafe_settings(self) -> Settings:
+        problems: list[str] = []
+        if self.app_env == "production":
+            if self.admin_api_key.get_secret_value() in ("", LOCAL_ADMIN_API_KEY):
+                problems.append("ADMIN_API_KEY must be set to a non-default value")
+            if self.postgres_app_password.get_secret_value() in ("", LOCAL_DB_APP_PASSWORD):
+                problems.append("POSTGRES_APP_PASSWORD must be set to a non-default value")
+        if self.whatsapp_transport == "meta":
+            if self.whatsapp_verify_token.get_secret_value() in ("", LOCAL_VERIFY_TOKEN):
+                problems.append("WHATSAPP_VERIFY_TOKEN must be set to a non-default value")
+            if self.whatsapp_app_secret.get_secret_value() in ("", LOCAL_APP_SECRET):
+                problems.append("WHATSAPP_APP_SECRET must be set to a non-default value")
+            if not (
+                self.whatsapp_access_token.get_secret_value() and self.whatsapp_phone_number_id
+            ):
+                problems.append("WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID are required")
+        if self.provider == "azure" and not (
+            self.azure_openai_endpoint and self.azure_openai_api_key.get_secret_value()
+        ):
+            problems.append("AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY are required")
+        if problems:
+            raise ValueError("Invalid settings: " + "; ".join(problems))
+        return self
 
     @property
     def effective_app_database_url(self) -> str:
