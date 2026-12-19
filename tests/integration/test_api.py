@@ -6,7 +6,13 @@ import json
 
 from fastapi.testclient import TestClient
 
+from whatsapp_receptionist.api import create_app
+from whatsapp_receptionist.config import Settings
+from whatsapp_receptionist.db import build_engine
+from whatsapp_receptionist.models import Base
+from whatsapp_receptionist.providers import FakeProvider
 from whatsapp_receptionist.security import compute_meta_signature
+from whatsapp_receptionist.transport import SimulatorTransport
 
 
 def test_health_and_ui_index(api_client: TestClient) -> None:
@@ -112,3 +118,28 @@ def test_simulator_and_admin_inbox_endpoints(api_client: TestClient) -> None:
     rem = api_client.post("/api/admin/reminders/run", headers=headers)
     assert rem.status_code == 200
     assert rem.json()["sent"] >= 1
+
+
+def test_simulator_route_is_off_with_the_live_meta_transport(
+    tmp_path: object, settings: Settings
+) -> None:
+    from pathlib import Path
+
+    db_file = Path(str(tmp_path)) / "live.db"
+    cfg = settings.model_copy(
+        update={
+            "database_url_admin": f"sqlite:///{db_file}",
+            "database_url_app": f"sqlite:///{db_file}",
+            "whatsapp_transport": "meta",
+        }
+    )
+    engine = build_engine(cfg.effective_app_database_url)
+    Base.metadata.create_all(engine)
+    engine.dispose()
+    app = create_app(settings=cfg, provider=FakeProvider(), transport=SimulatorTransport())
+    with TestClient(app) as client:
+        r = client.post(
+            "/api/simulator/send",
+            json={"phone": "+15555550142", "text": "Book a cleaning tomorrow at 10"},
+        )
+    assert r.status_code == 404

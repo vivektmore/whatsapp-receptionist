@@ -472,7 +472,7 @@ def build_provider(settings: Settings) -> LLMProvider:
     if settings.provider == "azure":
         return AzureOpenAIProvider(
             endpoint=settings.azure_openai_endpoint,
-            api_key=settings.azure_openai_api_key,
+            api_key=settings.azure_openai_api_key.get_secret_value(),
             deployment=settings.azure_openai_deployment,
             api_version=settings.azure_openai_api_version,
         )
