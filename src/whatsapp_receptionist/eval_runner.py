@@ -12,15 +12,15 @@ from typing import Any
 import yaml
 
 from whatsapp_receptionist.bootstrap import seed_synthetic_data
-from whatsapp_receptionist.config import Settings, load_clinic_facts
+from whatsapp_receptionist.config import PROJECT_DIR, Settings, load_clinic_facts
 from whatsapp_receptionist.db import build_engine, build_session_factory, session_scope
 from whatsapp_receptionist.models import Base
 from whatsapp_receptionist.providers import FakeProvider, LLMProvider, build_provider
 from whatsapp_receptionist.service import WhatsAppService
 from whatsapp_receptionist.transport import SimulatorTransport
 
-DEFAULT_SCENARIOS_PATH = Path(__file__).resolve().parents[2] / "evals" / "scenarios.yaml"
-DEFAULT_RESULTS_PATH = Path(__file__).resolve().parents[2] / "evals" / "latest_results.json"
+DEFAULT_SCENARIOS_PATH = PROJECT_DIR / "evals" / "scenarios.yaml"
+DEFAULT_RESULTS_PATH = PROJECT_DIR / "evals" / "latest_results.json"
 LIVE_WORKERS = 3
 FIXED_EVAL_NOW = datetime(2026, 12, 16, 14, 0, 0, tzinfo=UTC)
 

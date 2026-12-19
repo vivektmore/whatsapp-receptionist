@@ -17,6 +17,19 @@ CLINIC_YAML_PATH = PACKAGE_DIR / "clinic.yaml"
 SYSTEM_PROMPT_PATH = PACKAGE_DIR / "prompts" / "system.md"
 STATIC_DIR = PACKAGE_DIR / "static"
 
+
+def find_project_dir(working_dir: Path) -> Path:
+    """Folder with alembic.ini, migrations/ and evals/: the working directory, else the checkout.
+
+    In the container the package is installed in site-packages, away from those files.
+    """
+    if (working_dir / "alembic.ini").is_file():
+        return working_dir
+    return PACKAGE_DIR.parents[1]
+
+
+PROJECT_DIR = find_project_dir(Path.cwd())
+
 # Public local-only defaults; production and the live Meta transport refuse them.
 LOCAL_ADMIN_API_KEY = "wrc_local_development_key_not_secret"
 LOCAL_VERIFY_TOKEN = "wrc_local_verify_token_not_secret"  # noqa: S105
