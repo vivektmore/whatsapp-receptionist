@@ -88,7 +88,7 @@ def create_app(
         clock=clock,
     )
 
-    app = FastAPI(title="Swanvik WhatsApp Receptionist", version="1.0.0")
+    app = FastAPI(title="Swanvik WhatsApp Receptionist", version="1.0.1")
     app.state.engine = engine
     app.state.service = service
     app.state.settings = cfg
