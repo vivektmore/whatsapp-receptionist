@@ -304,7 +304,7 @@
             ${(c.messages || []).slice(-3).map(m => `<div><em>${m.sender_type}:</em> ${esc(m.body)}</div>`).join('')}
           </div>
           <div style="display:flex; gap:6px; margin-top:8px;">
-            <input id="reply-${c.id}" type="text" placeholder="Reply as front desk..." />
+            <input id="reply-${c.id}" data-phone="${esc(c.phone)}" type="text" placeholder="Reply as front desk..." />
             <button onclick="sendStaffReply(${c.id})">Reply</button>
             ${c.status === 'handed_off' ? `<button class="secondary" onclick="resolveHandoff(${c.id})">Resolve</button>` : ''}
           </div>
@@ -333,25 +333,36 @@
       `).join('');
     }
 
+    function staffActionFailed(res) {
+      alert(res.status === 409
+        ? 'Not sent: WhatsApp only allows replies within 24 hours of the patient\'s last message.'
+        : 'That did not go through. The inbox has been refreshed; please check the conversation before trying again.');
+      refreshAdmin();
+    }
+
     async function sendStaffReply(id) {
       const input = document.getElementById(`reply-${id}`);
       const text = input.value.trim();
       if (!text) return;
-      await fetch(`/api/admin/conversations/${id}/reply`, {
+      const res = await fetch(`/api/admin/conversations/${id}/reply`, {
         method: 'POST',
         headers: apiHeaders(),
-        body: JSON.stringify({ text })
+        body: JSON.stringify({ text, phone: input.dataset.phone })
       });
+      if (!res.ok) return staffActionFailed(res);
       input.value = '';
       appendBubble('out', text, 'front-desk staff');
       refreshAdmin();
     }
 
     async function resolveHandoff(id) {
-      await fetch(`/api/admin/conversations/${id}/resolve`, {
+      const { phone } = document.getElementById(`reply-${id}`).dataset;
+      const res = await fetch(`/api/admin/conversations/${id}/resolve`, {
         method: 'POST',
-        headers: apiHeaders()
+        headers: apiHeaders(),
+        body: JSON.stringify({ phone })
       });
+      if (!res.ok) return staffActionFailed(res);
       refreshAdmin();
     }
 

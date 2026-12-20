@@ -66,8 +66,10 @@ def test_emergency_handoff_silences_bot_until_resolved(
     assert second.reply is None
 
     # Staff replies and resolves
-    service.admin_reply(first.conversation_id, "Dr. Patel can see you today at 3 PM.")
-    resolved = service.admin_resolve_handoff(first.conversation_id)
+    service.admin_reply(
+        first.conversation_id, "Dr. Patel can see you today at 3 PM.", phone=first.phone
+    )
+    resolved = service.admin_resolve_handoff(first.conversation_id, phone=first.phone)
     assert resolved["status"] == "active"
 
     # Bot resumes normally
@@ -131,7 +133,7 @@ def test_admin_reply_blocked_outside_24_hour_window(
         clock=lambda: FIXED_NOW + timedelta(hours=25),
     )
     with pytest.raises(WindowClosedError):
-        svc_day2.admin_reply(out.conversation_id, "Checking in")
+        svc_day2.admin_reply(out.conversation_id, "Checking in", phone=out.phone)
 
 
 def test_provider_outage_triggers_safe_handoff(

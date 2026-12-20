@@ -25,6 +25,7 @@ from whatsapp_receptionist.errors import (
     WindowClosedError,
 )
 from whatsapp_receptionist.models import (
+    AdminConversationRequest,
     AdminReplyRequest,
     Appointment,
     Conversation,
@@ -223,7 +224,7 @@ def create_app(
     ) -> dict[str, Any]:
         _require_admin(x_api_key)
         try:
-            return service.admin_reply(conversation_id, req.text)
+            return service.admin_reply(conversation_id, req.text, phone=req.phone)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except WindowClosedError as exc:
@@ -232,11 +233,12 @@ def create_app(
     @app.post("/api/admin/conversations/{conversation_id}/resolve")
     def admin_resolve(
         conversation_id: int,
+        req: AdminConversationRequest,
         x_api_key: str | None = Header(default=None),
     ) -> dict[str, Any]:
         _require_admin(x_api_key)
         try:
-            return service.admin_resolve_handoff(conversation_id)
+            return service.admin_resolve_handoff(conversation_id, phone=req.phone)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
