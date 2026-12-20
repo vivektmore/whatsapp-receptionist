@@ -100,11 +100,27 @@ def test_simulator_and_admin_inbox_endpoints(api_client: TestClient) -> None:
     reply = api_client.post(
         f"/api/admin/conversations/{conv_id}/reply",
         headers=headers,
-        json={"text": "Hi, this is front desk!"},
+        json={"phone": "+15550180", "text": "Hi, this is front desk!"},
     )
     assert reply.status_code == 200
 
-    resolve = api_client.post(f"/api/admin/conversations/{conv_id}/resolve", headers=headers)
+    # An inbox left open from before a database reset shows another patient under this number.
+    for action, body in (("reply", {"text": "Your results are in"}), ("resolve", {})):
+        stale = api_client.post(
+            f"/api/admin/conversations/{conv_id}/{action}",
+            headers=headers,
+            json={"phone": "+15550199", **body},
+        )
+        assert stale.status_code == 404
+    conv = api_client.get("/api/admin/conversations", headers=headers).json()["conversations"][0]
+    assert conv["status"] == "handed_off"
+    assert "Your results are in" not in [m["body"] for m in conv["messages"]]
+
+    resolve = api_client.post(
+        f"/api/admin/conversations/{conv_id}/resolve",
+        headers=headers,
+        json={"phone": "+15550180"},
+    )
     assert resolve.status_code == 200
     assert resolve.json()["status"] == "active"
 

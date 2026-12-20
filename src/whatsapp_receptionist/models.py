@@ -190,7 +190,13 @@ class TurnOutcome(BaseModel):
     estimated_cost_usd: float = 0.0
 
 
-class AdminReplyRequest(BaseModel):
+class AdminConversationRequest(BaseModel):
+    """Names the patient as well as the chat: chat numbers start again after a database reset."""
+
+    phone: str = Field(..., min_length=1, max_length=32)
+
+
+class AdminReplyRequest(AdminConversationRequest):
     text: str = Field(..., min_length=1, max_length=2000)
 
 

@@ -218,12 +218,12 @@ class WhatsAppService:
                 estimated_cost_usd=cost_usd,
             )
 
-    def admin_reply(self, conversation_id: int, text: str) -> dict[str, Any]:
+    def admin_reply(self, conversation_id: int, text: str, *, phone: str) -> dict[str, Any]:
         """Allow front-desk staff to send a reply from the Admin Inbox UI."""
         now = ensure_utc(self._clock())
         with session_scope(self._sessions) as session:
             conv = session.get(Conversation, conversation_id)
-            if conv is None:
+            if conv is None or conv.phone != phone:
                 raise KeyError(f"Conversation {conversation_id} not found")
             self._send_and_record_text(session, conv, text.strip(), "staff", now)
             session.add(
@@ -235,12 +235,12 @@ class WhatsAppService:
             )
             return {"conversation_id": conv.id, "status": conv.status, "sent": True}
 
-    def admin_resolve_handoff(self, conversation_id: int) -> dict[str, Any]:
+    def admin_resolve_handoff(self, conversation_id: int, *, phone: str) -> dict[str, Any]:
         """Mark open handoffs resolved and return the conversation to active status."""
         now = ensure_utc(self._clock())
         with session_scope(self._sessions) as session:
             conv = session.get(Conversation, conversation_id)
-            if conv is None:
+            if conv is None or conv.phone != phone:
                 raise KeyError(f"Conversation {conversation_id} not found")
             open_handoffs = list(
                 session.scalars(
