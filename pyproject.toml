@@ -1,6 +1,6 @@
 [project]
 name = "whatsapp-receptionist"
-version = "1.0.0"
+version = "1.0.1"
 description = "WhatsApp AI receptionist for Swanvik Dental Studio: books, moves, and cancels appointments, captures leads, enforces 24-hour template rules, and hands off to staff with a summary."
 readme = "README.md"
 authors = [{ name = "vivektmore" }]
