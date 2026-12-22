@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -140,6 +141,7 @@ def test_provider_outage_triggers_safe_handoff(
     session_factory: sessionmaker[Session],
     transport: SimulatorTransport,
     settings: Settings,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     svc = WhatsAppService(
         session_factory=session_factory,
@@ -156,6 +158,11 @@ def test_provider_outage_triggers_safe_handoff(
         conv = session.get(Conversation, out.conversation_id)
         assert conv is not None
         assert conv.status == "handed_off"
+    # The failure alert in infra/main.tf searches the log for this text.
+    lines = caplog.text
+    alert = Path("infra/main.tf").read_text(encoding="utf-8")
+    assert '"event": "provider_error_fallback"' in lines
+    assert '"event": "provider_error_fallback"' in alert
 
 
 class _FailingOrSimpleProvider:
