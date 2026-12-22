@@ -40,8 +40,27 @@ ContainerAppConsoleLogs_CL
 | project TimeGenerated, event = tostring(entry.event), conversation = tostring(entry.conversation_id)
 ```
 
-The only automatic alerts are the budget emails, at 50% and 100% of the monthly amount. Nothing
-sends an alert when requests fail, so add one on the query above before relying on the service.
+## Alerts
+
+Both go to `budget_contact_emails`:
+
+- **Failures:** every 15 minutes, Azure searches the last 30 minutes of logs for a model failure or a crashed request.
+  It sends one email when it finds any, then another when they stop. Failures in between send no
+  further emails.
+- **Budget:** at 50% and 100% of the monthly amount.
+
+To see what set off the failure alert, run its search:
+
+```kusto
+ContainerAppConsoleLogs_CL
+| where TimeGenerated > ago(1d) and ContainerAppName_s == "ca-whatsapp-receptionist"
+| where Log_s contains '"event": "provider_error_fallback"'
+    or Log_s contains 'Exception in ASGI application'
+| project TimeGenerated, Log_s
+```
+
+The alert reads the app's own log. It can't see an app that doesn't start, or requests that never
+reach it.
 
 ## When something is wrong
 

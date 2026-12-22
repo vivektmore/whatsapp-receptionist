@@ -26,7 +26,7 @@ AI WhatsApp receptionist for **Swanvik Dental Studio**: answers clinic questions
 | **Observability** | JSON events with personal data masked; latency, tokens and cost kept in an audit table | [`log_setup.py`](src/whatsapp_receptionist/log_setup.py), [`models.py`](src/whatsapp_receptionist/models.py) |
 | **Scalability** | Scales to zero when idle and up to **one replica**, by design: the database runs beside the app and is temporary. Bookings are already serialized in Postgres, so the main step past it is a managed database | [ADR 0002](docs/adr/0002-postgres-advisory-locks-and-wamid-idempotency.md), [ADR 0005](docs/adr/0005-azure-postgres-sidecar-and-least-privilege-roles.md) |
 | **Maintainability** | Strict types, 87% branch coverage, 21 scripted conversations on every pull request, and a record of each major decision | [Numbers](#numbers-measured-2026-12-19), [Decisions](#adrs--design-docs) |
-| **Operational ownership** | A guide for health checks, logs, common faults, rollback and key changes; releases wait for CI; budget alerts | [Operating the service](docs/operations.md), [`deploy.yml`](.github/workflows/deploy.yml) |
+| **Operational ownership** | A guide for health checks, logs, common faults, rollback and key changes; releases wait for CI; failure and budget alerts | [Operating the service](docs/operations.md), [`deploy.yml`](.github/workflows/deploy.yml) |
 
 ## Architecture
 ```mermaid
