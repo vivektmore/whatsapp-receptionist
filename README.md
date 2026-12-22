@@ -6,9 +6,11 @@
 
 AI WhatsApp receptionist for **Swanvik Dental Studio**: answers clinic questions from grounded facts, checks real-time availability, books/reschedules/cancels appointments with two-step confirmation, captures leads, sends template reminders, and hands urgent or human-requested chats to the front desk.
 
-![A patient moves an appointment and confirms it, then an emergency goes to the front desk and staff reply](docs/media/confirm-and-handoff.gif)
+[![A patient moves an appointment and confirms it, then an emergency goes to the front desk and staff reply](docs/media/confirm-and-handoff.gif)](https://youtu.be/Cygkn1_Q3UE)
 
 *Recorded against the deployed service on Azure Container Apps with `gpt-6.1-terra`, using the built-in WhatsApp simulator. The waits for the model are sped up; each reply shows its real latency and cost.*
+
+▶ **[Watch the 2.5-minute walkthrough](https://youtu.be/Cygkn1_Q3UE)**: a visit moved, a new booking and an emergency handoff, then how it works, the test results and how it runs and deploys.
 
 ## What It Does
 - **Meta WhatsApp Cloud API + Built-in Simulator:** Runs zero-key locally via a two-pane WhatsApp Simulator and Front-Desk Admin Inbox UI (`/`), or connects live to Meta WhatsApp Cloud API (`WHATSAPP_TRANSPORT=meta`) with `X-Hub-Signature-256` verification.
