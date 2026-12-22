@@ -26,7 +26,14 @@ AI WhatsApp receptionist for **Swanvik Dental Studio**: answers clinic questions
 | **Observability** | JSON events with personal data masked; latency, tokens and cost kept in an audit table | [`log_setup.py`](src/whatsapp_receptionist/log_setup.py), [`models.py`](src/whatsapp_receptionist/models.py) |
 | **Scalability** | Scales to zero when idle and up to **one replica**, by design: the database runs beside the app and is temporary. Bookings are already serialized in Postgres, so the main step past it is a managed database | [ADR 0002](docs/adr/0002-postgres-advisory-locks-and-wamid-idempotency.md), [ADR 0005](docs/adr/0005-azure-postgres-sidecar-and-least-privilege-roles.md) |
 | **Maintainability** | Strict types, 87% branch coverage, 21 scripted conversations on every pull request, and a record of each major decision | [Numbers](#numbers-measured-2026-12-19), [Decisions](#adrs--design-docs) |
-| **Operational ownership** | A kill switch pauses the automation without a redeploy; a guide for health checks, logs, common faults, rollback and key changes; releases wait for CI; failure and budget alerts | [Operating the service](docs/operations.md), [`deploy.yml`](.github/workflows/deploy.yml) |
+| **Operational ownership** | A kill switch pauses the automation without a redeploy; a guide for health checks, logs, common faults, rollback and key changes; releases wait for CI; failure and budget alerts | [Operating the service](docs/operations.md), [Kill switch](docs/operations.md#pause-automation-kill-switch), [`deploy.yml`](.github/workflows/deploy.yml) |
+
+Also in place:
+
+- **Log redaction:** query strings, auth headers, API keys, emails and phone numbers are removed before a log line is written ([`test_logging.py`](tests/unit/test_logging.py)).
+- **Booking rules in code:** a per-sender lock in Postgres, WhatsApp's 24-hour template rule and clinic hours ([`scheduling.py`](src/whatsapp_receptionist/scheduling.py)) don't depend on the model.
+- **CI on every pull request:** ruff, `mypy --strict`, pytest with an 80% branch coverage floor, real Postgres tests, 21 scripted conversations ([`evals/scenarios.yaml`](evals/scenarios.yaml)), gitleaks, pip-audit, a banned-word check, a Trivy image scan and Terraform checks ([`ci.yml`](.github/workflows/ci.yml)).
+- **Least-privilege data and keyless Azure delivery:** the app's database role has only the rights it needs ([`migrations/`](migrations/)), local ports bind to `127.0.0.1`, and deploys use pinned actions and Azure OIDC with no stored keys ([`infra/`](infra/), [`deploy.yml`](.github/workflows/deploy.yml)).
 
 ## Architecture
 ```mermaid
@@ -98,13 +105,6 @@ Terraform creates the app (scales to zero when idle) and a version tag deploys i
 - Connect a live Meta Cloud API number.
 - Add multilingual WhatsApp templates and calendar sync with `voice-receptionist`.
 - **Data retention:** chat messages, phone numbers, names and appointment details stay in Postgres until deleted. Before real use, agree a retention period with the clinic (for example 12 months after the last message, in line with GDPR or India's DPDP Act, and any health-record rules that apply) and add a scheduled purge.
-
-## Production & Engineering Standards
-- **Privacy-Safe Structured Logging:** A shared redaction filter ([`log_setup.py`](src/whatsapp_receptionist/log_setup.py)) scrubs URL query strings, `Authorization` headers, API keys, emails, and phone numbers before log emission, verified by unit tests ([`test_logging.py`](tests/unit/test_logging.py)).
-- **Deterministic Messaging & Booking Guardrails:** Meta webhook HMAC verification ([`security.py`](src/whatsapp_receptionist/security.py)), `wamid` idempotency, Postgres per-sender advisory locks, 24-hour template rules, and clinic hours ([`scheduling.py`](src/whatsapp_receptionist/scheduling.py)) are enforced in application code rather than prompt instructions alone.
-- **Automated Quality Gates & Offline Evals:** Every pull request runs `ruff`, `mypy --strict`, `pytest` (`>= 80%` branch coverage gate), real PostgreSQL tests, 21 scripted multi-turn scenarios ([`evals/scenarios.yaml`](evals/scenarios.yaml)), `gitleaks` secret scanning, `pip-audit`, a banned-word check, Docker build + Trivy image scan, and Terraform validation ([`ci.yml`](.github/workflows/ci.yml)).
-- **Least-Privilege Data & Zero-Secret Azure Delivery:** Database migrations ([`migrations/`](migrations/)) enforce a least-privilege application role, `compose.yaml` binds ports strictly to `127.0.0.1`, and [`deploy.yml`](.github/workflows/deploy.yml) gates releases on CI using SHA-pinned actions and passwordless Azure OIDC against [`infra/`](infra/) Terraform.
-- **Kill Switch:** `AUTOMATION_PAUSED=true` stops AI replies and reminders within a minute without a redeploy; new chats go straight to the front desk inbox ([operations guide](docs/operations.md#pause-automation-kill-switch)).
 
 ## Adapting This for Your Team
 This codebase is structured for fast client rollout: configure your live Meta WhatsApp Cloud API phone number and approved templates, customize business rules and hours in `clinic.yaml`, connect your existing booking system, EHR, or CRM behind the tool layer, choose Azure OpenAI or self-hosted Ollama, and provision directly into your Azure subscription via `infra/`.
