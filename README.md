@@ -12,6 +12,8 @@ AI WhatsApp receptionist for **Swanvik Dental Studio**: answers clinic questions
 
 ▶ **[Watch the 2.5-minute walkthrough](https://youtu.be/Cygkn1_Q3UE)**: a visit moved, a new booking and an emergency handoff, then how it works, the test results and how it runs and deploys.
 
+**Jump to:** [Architecture](#architecture) · [Quick start](#quick-start) · [Production readiness](#production-readiness) · [Deploy](#deploy-to-azure) · [Hire me](https://www.upwork.com/freelancers/~01415381fb8bfbf8bb)
+
 ## What It Does
 - **Meta WhatsApp Cloud API + Built-in Simulator:** Runs zero-key locally via a two-pane WhatsApp Simulator and Front-Desk Admin Inbox UI (`/`), or connects live to Meta WhatsApp Cloud API (`WHATSAPP_TRANSPORT=meta`) with `X-Hub-Signature-256` verification.
 - **Reliable Messaging & Scheduling:** Enforces `wamid` webhook deduplication, Postgres per-sender advisory locking, WhatsApp's 24-hour customer-care window (routing proactive reminders through approved templates), and deterministic clinic hours/holiday checks (`clinic.yaml`).
