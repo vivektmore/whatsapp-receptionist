@@ -72,6 +72,10 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "llama3.2"
 
+    # Kill switch: true hands every new chat to the front desk instead of the AI, and stops
+    # reminder sends, without a redeploy.
+    automation_paused: bool = False
+
     host: str = "127.0.0.1"
     port: int = Field(default=8000, ge=1, le=65535)
     log_level: str = "INFO"

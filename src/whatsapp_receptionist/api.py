@@ -113,6 +113,7 @@ def create_app(
             "status": "ok",
             "provider": active_provider.name,
             "transport": active_transport.name,
+            "automation": "paused" if cfg.automation_paused else "on",
         }
 
     @app.get("/webhook")
@@ -292,6 +293,8 @@ def create_app(
         x_api_key: str | None = Header(default=None),
     ) -> ReminderRunResult:
         _require_admin(x_api_key)
+        if cfg.automation_paused:
+            raise HTTPException(status_code=503, detail="Reminders are paused; nothing was sent")
         return service.run_due_reminders(horizon_hours=horizon_hours)
 
     return app
