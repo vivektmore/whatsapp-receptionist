@@ -272,3 +272,39 @@ def test_invalid_appointment_number_is_reported_not_raised(
         "+15550101", "Cancel abc"
     )
     assert out.reply == "Sorry"
+
+
+class _NoCallProvider:
+    """Fails the test if the kill switch lets a model call through."""
+
+    name = "no-call"
+    model_name = "no-call"
+
+    def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> LLMResponse:
+        raise AssertionError("the model must not be called while automation is paused")
+
+
+def test_kill_switch_hands_off_without_calling_the_model(
+    session_factory: sessionmaker[Session],
+    transport: SimulatorTransport,
+    settings: Settings,
+) -> None:
+    paused = WhatsAppService(
+        session_factory=session_factory,
+        provider=_NoCallProvider(),  # type: ignore[arg-type]
+        transport=transport,
+        settings=settings.model_copy(update={"automation_paused": True}),
+        facts=load_clinic_facts(),
+        clock=lambda: FIXED_NOW,
+    )
+    first = paused.handle_inbound_message("+15550100123", "Can I book a cleaning?", wamid="w-1")
+    assert first.tools_called == ["handoff_to_human"]
+    assert first.reply is not None and "front desk" in first.reply
+    assert first.status == "handed_off"
+
+    # The front desk owns the chat now, so a follow-up gets no automated reply.
+    second = paused.handle_inbound_message("+15550100123", "Hello?", wamid="w-2")
+    assert second.suppressed_by_handoff
+    with session_factory() as session:
+        handoff = session.scalar(select(Handoff))
+        assert handoff is not None
