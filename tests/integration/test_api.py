@@ -180,3 +180,23 @@ def test_simulator_needs_the_admin_key_in_production(tmp_path: object, settings:
             "/api/simulator/send", json=message, headers={"X-API-Key": "test-admin-key"}
         )
     assert ok.status_code == 200
+
+
+def test_kill_switch_shows_in_health_and_blocks_reminders(
+    tmp_path: object, settings: Settings
+) -> None:
+    from pathlib import Path
+
+    db_file = Path(str(tmp_path)) / "paused.db"
+    cfg = settings.model_copy(
+        update={
+            "database_url_admin": f"sqlite:///{db_file}",
+            "database_url_app": f"sqlite:///{db_file}",
+            "automation_paused": True,
+        }
+    )
+    Base.metadata.create_all(build_engine(cfg.effective_app_database_url))
+    with TestClient(create_app(settings=cfg)) as client:
+        assert client.get("/health").json()["automation"] == "paused"
+        res = client.post("/api/admin/reminders/run", headers={"X-API-Key": "test-admin-key"})
+        assert res.status_code == 503

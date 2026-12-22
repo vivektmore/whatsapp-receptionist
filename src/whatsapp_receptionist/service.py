@@ -180,6 +180,44 @@ class WhatsAppService:
                     latency_ms=latency_ms,
                 )
 
+            if self._settings.automation_paused:
+                # Kill switch: no model call; the chat goes to the front desk, and later messages
+                # stay silent because the conversation is now handed off.
+                executor.execute(
+                    "handoff_to_human",
+                    {
+                        "reason": "automation_paused",
+                        "urgency": "normal",
+                        "summary": "Automated replies are paused; front desk to reply.",
+                    },
+                    conversation,
+                )
+                reply_text = (
+                    "Thanks for your message. Our front desk will reply to you here shortly."
+                )
+                self._send_and_record_text(session, conversation, reply_text, "assistant", now)
+                latency_ms = int((time.perf_counter() - t0) * 1000)
+                session.add(
+                    AuditLog(
+                        conversation_id=conversation.id,
+                        event_type="automation_paused_handoff",
+                        provider="kill_switch",
+                        model="deterministic",
+                        tools_called="handoff_to_human",
+                        latency_ms=latency_ms,
+                        created_at=now,
+                    )
+                )
+                _log_event("automation_paused_handoff", conversation_id=conversation.id)
+                return TurnOutcome(
+                    conversation_id=conversation.id,
+                    phone=phone,
+                    status=conversation.status,
+                    reply=reply_text,
+                    tools_called=["handoff_to_human"],
+                    latency_ms=latency_ms,
+                )
+
             reply_text, tools_called, prompt_tokens, completion_tokens = self._run_agent_loop(
                 session, conversation, executor, now
             )

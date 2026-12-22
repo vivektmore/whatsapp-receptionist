@@ -97,12 +97,14 @@ Terraform creates the app (scales to zero when idle) and a version tag deploys i
 ## Possible Next Steps
 - Connect a live Meta Cloud API number.
 - Add multilingual WhatsApp templates and calendar sync with `voice-receptionist`.
+- **Data retention:** chat messages, phone numbers, names and appointment details stay in Postgres until deleted. Before real use, agree a retention period with the clinic (for example 12 months after the last message, in line with GDPR or India's DPDP Act, and any health-record rules that apply) and add a scheduled purge.
 
 ## Production & Engineering Standards
 - **Privacy-Safe Structured Logging:** A shared redaction filter ([`log_setup.py`](src/whatsapp_receptionist/log_setup.py)) scrubs URL query strings, `Authorization` headers, API keys, emails, and phone numbers before log emission, verified by unit tests ([`test_logging.py`](tests/unit/test_logging.py)).
 - **Deterministic Messaging & Booking Guardrails:** Meta webhook HMAC verification ([`security.py`](src/whatsapp_receptionist/security.py)), `wamid` idempotency, Postgres per-sender advisory locks, 24-hour template rules, and clinic hours ([`scheduling.py`](src/whatsapp_receptionist/scheduling.py)) are enforced in application code rather than prompt instructions alone.
 - **Automated Quality Gates & Offline Evals:** Every pull request runs `ruff`, `mypy --strict`, `pytest` (`>= 80%` branch coverage gate), real PostgreSQL tests, 21 scripted multi-turn scenarios ([`evals/scenarios.yaml`](evals/scenarios.yaml)), `gitleaks` secret scanning, `pip-audit`, a banned-word check, Docker build + Trivy image scan, and Terraform validation ([`ci.yml`](.github/workflows/ci.yml)).
 - **Least-Privilege Data & Zero-Secret Azure Delivery:** Database migrations ([`migrations/`](migrations/)) enforce a least-privilege application role, `compose.yaml` binds ports strictly to `127.0.0.1`, and [`deploy.yml`](.github/workflows/deploy.yml) gates releases on CI using SHA-pinned actions and passwordless Azure OIDC against [`infra/`](infra/) Terraform.
+- **Kill Switch:** `AUTOMATION_PAUSED=true` stops AI replies and reminders within a minute without a redeploy; new chats go straight to the front desk inbox ([operations guide](docs/operations.md#pause-automation-kill-switch)).
 
 ## Adapting This for Your Team
 This codebase is structured for fast client rollout: configure your live Meta WhatsApp Cloud API phone number and approved templates, customize business rules and hours in `clinic.yaml`, connect your existing booking system, EHR, or CRM behind the tool layer, choose Azure OpenAI or self-hosted Ollama, and provision directly into your Azure subscription via `infra/`.
