@@ -99,4 +99,4 @@ This codebase is structured for fast client rollout: configure your live Meta Wh
 ---
 *All clinic names, schedules, patients, and contacts belong to fictional Swanvik Dental Studio (Swanvik Group) and use synthetic data.*
 
-**Hire me:** [LinkedIn](https://www.linkedin.com/in/vivektmore/) · vivektmore@gmail.com
+**Hire me:** [Upwork](https://www.upwork.com/freelancers/~01415381fb8bfbf8bb) · [LinkedIn](https://www.linkedin.com/in/vivektmore/) · vivektmore@gmail.com
