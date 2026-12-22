@@ -17,24 +17,6 @@ AI WhatsApp receptionist for **Swanvik Dental Studio**: answers clinic questions
 - **Reliable Messaging & Scheduling:** Enforces `wamid` webhook deduplication, Postgres per-sender advisory locking, WhatsApp's 24-hour customer-care window (routing proactive reminders through approved templates), and deterministic clinic hours/holiday checks (`clinic.yaml`).
 - **Human Handoff Silencing:** Emergency keywords or explicit human requests alert the front-desk inbox and silence automated replies until staff resolve the thread.
 
-## Production Readiness
-
-| Quality | What's in place | Where to look |
-|---|---|---|
-| **Security** | Every webhook's signature is checked; bookings change only after the patient confirms in a new message, enforced in code; CI scans for secrets, known vulnerabilities and code issues (CodeQL) and lists every dependency (SBOM); a [security policy](SECURITY.md) explains how to report a problem | [`security.py`](src/whatsapp_receptionist/security.py), [`service.py`](src/whatsapp_receptionist/service.py), [`ci.yml`](.github/workflows/ci.yml) |
-| **Resilience** | Repeated messages are handled once; two patients cannot take one slot; if the model fails, the front desk gets the chat | [Failure modes](#failure-modes), [`test_service.py`](tests/unit/test_service.py) |
-| **Observability** | JSON events with personal data masked; latency, tokens and cost kept in an audit table | [`log_setup.py`](src/whatsapp_receptionist/log_setup.py), [`models.py`](src/whatsapp_receptionist/models.py) |
-| **Scalability** | Scales to zero when idle and up to **one replica**, by design: the database runs beside the app and is temporary. Bookings are already serialized in Postgres, so the main step past it is a managed database | [ADR 0002](docs/adr/0002-postgres-advisory-locks-and-wamid-idempotency.md), [ADR 0005](docs/adr/0005-azure-postgres-sidecar-and-least-privilege-roles.md) |
-| **Maintainability** | Strict types, 87% branch coverage, 21 scripted conversations on every pull request, and a record of each major decision | [Numbers](#numbers-measured-2026-12-19), [Decisions](#adrs--design-docs) |
-| **Operational ownership** | A kill switch pauses the automation without a redeploy; a guide for health checks, logs, common faults, rollback and key changes; releases wait for CI; failure and budget alerts | [Operating the service](docs/operations.md), [Kill switch](docs/operations.md#pause-automation-kill-switch), [`deploy.yml`](.github/workflows/deploy.yml) |
-
-Also in place:
-
-- **Log redaction:** query strings, auth headers, API keys, emails and phone numbers are removed before a log line is written ([`test_logging.py`](tests/unit/test_logging.py)).
-- **Booking rules in code:** a per-sender lock in Postgres, WhatsApp's 24-hour template rule and clinic hours ([`scheduling.py`](src/whatsapp_receptionist/scheduling.py)) don't depend on the model.
-- **CI on every pull request:** ruff, `mypy --strict`, pytest with an 80% branch coverage floor, real Postgres tests, 21 scripted conversations ([`evals/scenarios.yaml`](evals/scenarios.yaml)), gitleaks, pip-audit, a banned-word check, a Trivy image scan and Terraform checks ([`ci.yml`](.github/workflows/ci.yml)).
-- **Least-privilege data and keyless Azure delivery:** the app's database role has only the rights it needs ([`migrations/`](migrations/)), local ports bind to `127.0.0.1`, and deploys use pinned actions and Azure OIDC with no stored keys ([`infra/`](infra/), [`deploy.yml`](.github/workflows/deploy.yml)).
-
 ## Architecture
 ```mermaid
 flowchart LR
@@ -46,6 +28,25 @@ flowchart LR
   SVC --> INBOX[Front-Desk Admin Inbox]
 ```
 Inbound messages enter via Meta `/webhook` or `/api/simulator/send`, pass HMAC and `wamid` idempotency guards, and run through the receptionist service backed by Postgres 16 (`whatsapp_app` least-privilege role). Outbound replies honor the 24-hour messaging window and handoff silencing state.
+
+## Tech Stack
+Python 3.12, `uv`, FastAPI, SQLAlchemy 2.x, Alembic, PostgreSQL 16, Pydantic v2, Tenacity, Docker, Terraform (Azure Container Apps), GitHub Actions.
+
+## ADRs & Design Docs
+- Design Spec: `docs/specs/2026-12-16-whatsapp-receptionist-design.md`
+- Implementation Plan: `docs/plans/2026-12-16-whatsapp-receptionist-plan.md`
+- `docs/adr/0001-meta-cloud-api-with-simulator-transport.md`
+- `docs/adr/0002-postgres-advisory-locks-and-wamid-idempotency.md`
+- `docs/adr/0003-24-hour-window-and-template-guard.md`
+- `docs/adr/0004-human-handoff-silencing.md`
+- `docs/adr/0005-azure-postgres-sidecar-and-least-privilege-roles.md`
+
+## Project Structure
+- `src/whatsapp_receptionist/` — API, service, scheduling, tools, providers, Meta/Simulator transport, static UI
+- `migrations/` — Alembic schema & least-privilege `whatsapp_rw` role
+- `evals/` — 21 scripted multi-turn scenarios (`scenarios.yaml`) and measured results (`latest_results.json`)
+- `docs/specs/`, `docs/plans/`, `docs/adr/` — accepted design spec, implementation plan, and 5 ADRs
+- `infra/` — Azure Container Apps Terraform with Postgres 16 sidecar
 
 ## Quick Start
 ```bash
@@ -79,24 +80,23 @@ Open http://127.0.0.1:8000. The example settings run offline without any keys. T
 
 Live runs accept equivalent wordings of the same fact ("8 AM" for "08:00"); tool calls and conversation status are checked exactly.
 
-## Tech Stack
-Python 3.12, `uv`, FastAPI, SQLAlchemy 2.x, Alembic, PostgreSQL 16, Pydantic v2, Tenacity, Docker, Terraform (Azure Container Apps), GitHub Actions.
+## Production Readiness
 
-## Project Structure
-- `src/whatsapp_receptionist/` — API, service, scheduling, tools, providers, Meta/Simulator transport, static UI
-- `migrations/` — Alembic schema & least-privilege `whatsapp_rw` role
-- `evals/` — 21 scripted multi-turn scenarios (`scenarios.yaml`) and measured results (`latest_results.json`)
-- `docs/specs/`, `docs/plans/`, `docs/adr/` — accepted design spec, implementation plan, and 5 ADRs
-- `infra/` — Azure Container Apps Terraform with Postgres 16 sidecar
+| Quality | What's in place | Where to look |
+|---|---|---|
+| **Security** | Every webhook's signature is checked; bookings change only after the patient confirms in a new message, enforced in code; CI scans for secrets, known vulnerabilities and code issues (CodeQL) and lists every dependency (SBOM); a [security policy](SECURITY.md) explains how to report a problem | [`security.py`](src/whatsapp_receptionist/security.py), [`service.py`](src/whatsapp_receptionist/service.py), [`ci.yml`](.github/workflows/ci.yml) |
+| **Resilience** | Repeated messages are handled once; two patients cannot take one slot; if the model fails, the front desk gets the chat | [Failure modes](#failure-modes), [`test_service.py`](tests/unit/test_service.py) |
+| **Observability** | JSON events with personal data masked; latency, tokens and cost kept in an audit table | [`log_setup.py`](src/whatsapp_receptionist/log_setup.py), [`models.py`](src/whatsapp_receptionist/models.py) |
+| **Scalability** | Scales to zero when idle and up to **one replica**, by design: the database runs beside the app and is temporary. Bookings are already serialized in Postgres, so the main step past it is a managed database | [ADR 0002](docs/adr/0002-postgres-advisory-locks-and-wamid-idempotency.md), [ADR 0005](docs/adr/0005-azure-postgres-sidecar-and-least-privilege-roles.md) |
+| **Maintainability** | Strict types, 87% branch coverage, 21 scripted conversations on every pull request, and a record of each major decision | [Numbers](#numbers-measured-2026-12-19), [Decisions](#adrs--design-docs) |
+| **Operational ownership** | A kill switch pauses the automation without a redeploy; a guide for health checks, logs, common faults, rollback and key changes; releases wait for CI; failure and budget alerts | [Operating the service](docs/operations.md), [Kill switch](docs/operations.md#pause-automation-kill-switch), [`deploy.yml`](.github/workflows/deploy.yml) |
 
-## ADRs & Design Docs
-- Design Spec: `docs/specs/2026-12-16-whatsapp-receptionist-design.md`
-- Implementation Plan: `docs/plans/2026-12-16-whatsapp-receptionist-plan.md`
-- `docs/adr/0001-meta-cloud-api-with-simulator-transport.md`
-- `docs/adr/0002-postgres-advisory-locks-and-wamid-idempotency.md`
-- `docs/adr/0003-24-hour-window-and-template-guard.md`
-- `docs/adr/0004-human-handoff-silencing.md`
-- `docs/adr/0005-azure-postgres-sidecar-and-least-privilege-roles.md`
+Also in place:
+
+- **Log redaction:** query strings, auth headers, API keys, emails and phone numbers are removed before a log line is written ([`test_logging.py`](tests/unit/test_logging.py)).
+- **Booking rules in code:** a per-sender lock in Postgres, WhatsApp's 24-hour template rule and clinic hours ([`scheduling.py`](src/whatsapp_receptionist/scheduling.py)) don't depend on the model.
+- **CI on every pull request:** ruff, `mypy --strict`, pytest with an 80% branch coverage floor, real Postgres tests, 21 scripted conversations ([`evals/scenarios.yaml`](evals/scenarios.yaml)), gitleaks, pip-audit, a banned-word check, a Trivy image scan and Terraform checks ([`ci.yml`](.github/workflows/ci.yml)).
+- **Least-privilege data and keyless Azure delivery:** the app's database role has only the rights it needs ([`migrations/`](migrations/)), local ports bind to `127.0.0.1`, and deploys use pinned actions and Azure OIDC with no stored keys ([`infra/`](infra/), [`deploy.yml`](.github/workflows/deploy.yml)).
 
 ## Deploy to Azure
 Terraform creates the app (scales to zero when idle) and a version tag deploys it through GitHub Actions without stored Azure passwords. [docs/deploying.md](docs/deploying.md) has the steps, the costs to watch and how to connect a real WhatsApp number.
