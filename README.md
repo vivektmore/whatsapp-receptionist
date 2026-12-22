@@ -21,12 +21,12 @@ AI WhatsApp receptionist for **Swanvik Dental Studio**: answers clinic questions
 
 | Quality | What's in place | Where to look |
 |---|---|---|
-| **Security** | Every webhook's signature is checked; bookings change only after the patient confirms in a new message, enforced in code; CI scans for secrets and known vulnerabilities | [`security.py`](src/whatsapp_receptionist/security.py), [`service.py`](src/whatsapp_receptionist/service.py), [`ci.yml`](.github/workflows/ci.yml) |
+| **Security** | Every webhook's signature is checked; bookings change only after the patient confirms in a new message, enforced in code; CI scans for secrets, known vulnerabilities and code issues (CodeQL) and lists every dependency (SBOM); a [security policy](SECURITY.md) explains how to report a problem | [`security.py`](src/whatsapp_receptionist/security.py), [`service.py`](src/whatsapp_receptionist/service.py), [`ci.yml`](.github/workflows/ci.yml) |
 | **Resilience** | Repeated messages are handled once; two patients cannot take one slot; if the model fails, the front desk gets the chat | [Failure modes](#failure-modes), [`test_service.py`](tests/unit/test_service.py) |
 | **Observability** | JSON events with personal data masked; latency, tokens and cost kept in an audit table | [`log_setup.py`](src/whatsapp_receptionist/log_setup.py), [`models.py`](src/whatsapp_receptionist/models.py) |
 | **Scalability** | Scales to zero when idle and up to **one replica**, by design: the database runs beside the app and is temporary. Bookings are already serialized in Postgres, so the main step past it is a managed database | [ADR 0002](docs/adr/0002-postgres-advisory-locks-and-wamid-idempotency.md), [ADR 0005](docs/adr/0005-azure-postgres-sidecar-and-least-privilege-roles.md) |
 | **Maintainability** | Strict types, 87% branch coverage, 21 scripted conversations on every pull request, and a record of each major decision | [Numbers](#numbers-measured-2026-12-19), [Decisions](#adrs--design-docs) |
-| **Operational ownership** | A guide for health checks, logs, common faults, rollback and key changes; releases wait for CI; failure and budget alerts | [Operating the service](docs/operations.md), [`deploy.yml`](.github/workflows/deploy.yml) |
+| **Operational ownership** | A kill switch pauses the automation without a redeploy; a guide for health checks, logs, common faults, rollback and key changes; releases wait for CI; failure and budget alerts | [Operating the service](docs/operations.md), [`deploy.yml`](.github/workflows/deploy.yml) |
 
 ## Architecture
 ```mermaid
