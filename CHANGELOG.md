@@ -11,7 +11,8 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ### Documentation
 
-- Show code scanning, SBOM, security policy and kill switch in the readiness table
+- Merge the two production sections into one
+- Show code scanning, SBOM, security policy and kill switch in the readiness table (#25)
 - Add production readiness table and operations guide (#21)
 - Add Upwork link to the hire section (#22)
 - Link the walkthrough video (#20)
